@@ -6,7 +6,8 @@ import { EmailCard } from "./components/EmailCard";
 import { EmailDivider } from "./components/EmailDivider";
 import { CityRow, LocationRow } from "./components/InfoGrid4";
 import { emailBrand, emailFonts, emailRadii, emailType } from "./brand";
-import { missedSundayNote } from "./missed-sunday-note";
+import { missedSundayFixedParts } from "./missed-sunday-note";
+import { jouwTafelLogInPath } from "@/i18n/config";
 
 /** A week before a Sunday Social, sent from the Sunday page in admin: where
  * it is, how the afternoon goes, what follows on Saturday, and a one-click
@@ -107,6 +108,7 @@ const capitalize = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
 export function SundayLocationEmail(p: SundayLocationEmailProps) {
   const nl = p.locale !== "en";
+  const fixedNote = missedSundayFixedParts(p.locale);
   const greeting = nl
     ? `Hoi${p.firstName ? ` ${p.firstName}` : ""},`
     : `Hi${p.firstName ? ` ${p.firstName}` : ""},`;
@@ -306,7 +308,11 @@ export function SundayLocationEmail(p: SundayLocationEmailProps) {
       </EmailCard>
 
       <Text style={{ ...emailType.bodySmall, margin: "0 0 18px" }}>
-        <strong>{missedSundayNote(p.locale, true).title}</strong> {missedSundayNote(p.locale, true).body}
+        <strong>{fixedNote.title}</strong> {fixedNote.before}
+        <Link href={`https://www.mytable.club${jouwTafelLogInPath(p.locale)}`} style={{ color: emailBrand.burgundy, textDecoration: "underline" }}>
+          {fixedNote.link}
+        </Link>
+        {fixedNote.after}
       </Text>
 
       <Text style={{ ...emailType.body, margin: "8px 0 0" }}>

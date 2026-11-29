@@ -1,6 +1,23 @@
 /** The rule for a seat in one short paragraph, for the confirmation and
  * location mails (src/lib/missed-sundays/logic.ts). `fixed`: moving has
  * closed already (the location mail goes out 7 days before). */
+/** The location mail's version, with "your account" as a link to the log-in page. */
+export function missedSundayFixedParts(locale: "nl" | "en"): { title: string; before: string; link: string; after: string } {
+  return locale === "en"
+    ? {
+        title: "Can't make it after all?",
+        before: "Your seat is fixed and your table is made around you. If you really can't come, let someone come in your place through ",
+        link: "your account",
+        after: ". We understand it can happen. Whoever does it more often pays more for their next seat.",
+      }
+    : {
+        title: "Kun je toch niet?",
+        before: "Je plek ligt vast en je tafel is op jou ingedeeld. Kun je echt niet, laat dan iemand in jouw plaats komen via je ",
+        link: "account",
+        after: ". Dat het kan gebeuren, snappen we. Wie het vaker doet, betaalt voor de volgende plek meer.",
+      };
+}
+
 export function missedSundayNote(locale: "nl" | "en", fixed = false): { title: string; body: string } {
   return locale === "en"
     ? {

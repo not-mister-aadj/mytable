@@ -321,14 +321,9 @@ export function PriorityListView({
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           <a
             href={adminPath("/priority-list/insights")}
-            target="_blank"
-            rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-1.5 rounded-full border border-burgundy/25 bg-cream px-5 py-2.5 text-sm font-medium text-burgundy transition hover:border-burgundy/50 hover:bg-burgundy/[0.04]"
           >
             Insights
-            <span aria-hidden className="text-xs opacity-60">
-              ↗
-            </span>
           </a>
           <button
             type="button"

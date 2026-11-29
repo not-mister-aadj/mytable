@@ -10,6 +10,7 @@ import { redirect } from "next/navigation";
 type NavDef = { label: string; path: string; exact?: boolean; matchAlso?: string[]; children?: NavDef[] };
 const NAV: NavDef[] = [
   { label: "Vandaag", path: "/", exact: true },
+  { label: "Cijfers", path: "/analytics" },
   {
     label: "Zondagen",
     path: "/events",
@@ -34,9 +35,8 @@ const NAV: NavDef[] = [
   },
   {
     label: "Groei",
-    path: "/analytics",
+    path: "/invites",
     children: [
-      { label: "Board", path: "/analytics" },
       { label: "Uitnodigingen", path: "/invites" },
       { label: "Outreach", path: "/outreach" },
     ],

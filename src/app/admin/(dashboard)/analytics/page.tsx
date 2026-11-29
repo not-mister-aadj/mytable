@@ -7,10 +7,12 @@ import { adminPath, resolveHostname } from "@/lib/admin-url";
 import { BOARD_PERIODS, currentMonth, getBoardData } from "@/lib/admin/board-data";
 import type { BoardPeriod } from "@/lib/admin/board-data";
 import { getPostHogGrowthDashboardUrl, isPostHogAdminConfigured } from "@/lib/posthog/config";
+import { avgStars, loadFeedbackOverview, nps } from "@/lib/admin/feedback-overview";
+import type { FeedbackSummary } from "@/components/admin/board/BoardView";
 
 type Props = { searchParams: Promise<{ maand?: string; periode?: string }> };
 
-/** Board: five questions about growth, each with its own numbers. */
+/** Cijfers: every number on one page, per Sunday month. */
 export default async function AdminBoardPage({ searchParams }: Props) {
   await requireAdmin();
   if (!isDbConfigured()) return <p>Database niet geconfigureerd.</p>;
@@ -35,12 +37,24 @@ export default async function AdminBoardPage({ searchParams }: Props) {
   const periodHref = (days: number) => href(month, days);
   const eventHref = (id: string) => adminPath(`/events/${id}`, hostname);
 
-  const data = await getBoardData(month, period);
+  const [data, overview] = await Promise.all([getBoardData(month, period), loadFeedbackOverview("90", null).catch(() => null)]);
+  const t = overview?.total;
+  const feedback: FeedbackSummary | null = t
+    ? { answered: t.answered, mailed: t.mailed, nps: nps(t), stars: avgStars(t), picked: t.picked, mutual: t.mutual }
+    : null;
   const posthogUrl = isPostHogAdminConfigured() ? getPostHogGrowthDashboardUrl() : null;
 
   return (
     <div className="space-y-8">
-      <BoardView data={data} monthHref={monthHref} eventHref={eventHref} periodHref={periodHref} />
+      <BoardView
+        data={data}
+        feedback={feedback}
+        monthHref={monthHref}
+        eventHref={eventHref}
+        periodHref={periodHref}
+        feedbackHref={adminPath("/feedback", hostname)}
+        waitlistHref={adminPath("/priority-list", hostname)}
+      />
       {posthogUrl ? (
         <p className="no-print text-sm text-wine/60">
           Meer detail over bezoek en klikken:{" "}

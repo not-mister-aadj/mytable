@@ -41,7 +41,6 @@ export default async function AdminFeedbackPage({ searchParams }: Props) {
   const periode: FeedbackPeriod = sp.periode === "30" || sp.periode === "all" ? sp.periode : "90";
   const stad = sp.stad?.trim() || null;
   const data = await loadFeedbackOverview(periode, stad);
-  const t = data.total;
 
   return (
     <div className="space-y-8">
@@ -64,21 +63,6 @@ export default async function AdminFeedbackPage({ searchParams }: Props) {
           ))}
         </div>
       </header>
-
-      <section className="grid gap-3 sm:grid-cols-4 lg:grid-cols-8">
-        <Kpi label="Respons" value={pct(t.answered, t.mailed)} hint={`${t.answered} van ${t.mailed}`} />
-        <Kpi
-          label="Gezelschap NPS"
-          value={npsLabel(nps(t))}
-          hint={`${t.promoters} promoter · ${t.answered - t.promoters - t.detractors} neutraal · ${t.detractors} detractor`}
-        />
-        <Kpi label="Bar" value={starsLabel(avgStars(t))} hint={`${t.venueRated} ${t.venueRated === 1 ? "beoordeling" : "beoordelingen"}`} />
-        <Kpi label="Klik" value={pct(t.picked, t.answered)} hint={`${t.mutual} wederzijds`} />
-        <Kpi label="Komt terug" value={pct(t.rebooked, t.rebookBase)} hint={`Boekt binnen 60 dagen · ${t.rebooked} van ${t.rebookBase}${t.rebookOpen ? ` · loopt nog bij ${t.rebookOpen}` : ""}`} />
-        <Kpi label="Afgezegd" value={String(t.lateCancels)} hint={`van ${t.guests + t.lateCancels + t.noShows} geboekt`} />
-        <Kpi label="Niet gekomen" value={String(t.noShows)} hint={`van ${t.guests + t.lateCancels + t.noShows} geboekt`} alert={t.noShows > 0} />
-        <Kpi label="Meldingen" value={String(t.reports)} alert={t.reports > 0} />
-      </section>
 
       <ScoreTable title="Per stad" first="Stad" rows={data.perCity.map((s) => ({ key: s.city, label: s.city, ...s }))} />
       <ScoreTable
@@ -124,16 +108,6 @@ function Pill({ href, on, children }: { href: string; on: boolean; children: Rea
     >
       {children}
     </Link>
-  );
-}
-
-function Kpi({ label, value, hint, alert }: { label: string; value: string; hint?: string; alert?: boolean }) {
-  return (
-    <div className={`rounded-xl border p-4 ${alert ? "border-red-200 bg-red-50" : "border-border-subtle bg-beige/60"}`}>
-      <p className={`text-xs font-medium uppercase tracking-[0.08em] ${alert ? "text-red-800" : "text-wine/45"}`}>{label}</p>
-      <p className={`mt-1 font-serif text-3xl ${alert ? "text-red-800" : "text-burgundy"}`}>{value}</p>
-      {hint ? <p className="mt-1 text-xs text-wine/55">{hint}</p> : null}
-    </div>
   );
 }
 

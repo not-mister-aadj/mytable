@@ -27,6 +27,15 @@ const PEOPLE = String.raw`(
   where email !~ '@example\.(com|org|net)$' and email !~ '\.(invalid|test|example|localhost)$'
     and split_part(email, '@', 1) !~ '(\+test|^test[-._+0-9])'
 )`;
+/** The one definition of a returning guest: they sat at an earlier MyTable
+ * event (any format, also the summer tastings), so a paid booking that wasn't
+ * moved away, cancelled late or missed. `email` and `startsAt` are SQL. */
+export const earlierVisit = (email: string, startsAt: string) => `exists (
+  select 1 from bookings p join events pe on pe.id = p.event_id
+  where lower(trim(p.email)) = ${email} and p.payment_status = 'paid' and p.lifecycle_status = 'active'
+    and p.no_show_at is null and p.cancelled_late_at is null and pe.starts_at < ${startsAt})`;
+/** Seats and guests count active bookings only: a moved booking is counted at its new Sunday. */
+const SEATED = `b.payment_status = 'paid' and b.lifecycle_status = 'active'`;
 /** Unit economics and cohorts start with the Sunday Socials (August 2026);
  * the June and July tastings were a different product at €49. */
 const SINCE = "2026-08-01";
@@ -41,6 +50,9 @@ export type MonthPoint = {
   seats: number;
   targetCents: number | null;
   future: boolean;
+  /** Guests at a Sunday that month: first time at MyTable, or back. */
+  newGuests: number;
+  returningGuests: number;
 };
 export type Kpi = { value: number | null; previous: number | null };
 export type ChannelRow = { channel: string; bookings: number; seats: number; revenueCents: number; spendCents: number | null };
@@ -52,6 +64,17 @@ export type CityRow = {
   revenueCents: number;
   waitlist: number;
   next: { date: string; sold: number; capacity: number } | null;
+};
+/** One city in one month, like Timeleft's city table. */
+export type CityMonthRow = {
+  city: string;
+  sundays: number;
+  seats: number;
+  capacity: number;
+  newFaces: number;
+  returning: number;
+  revenueCents: number;
+  waitlist: number;
 };
 /** Guests by the month of their first Sunday at the table, and how many booked another Sunday. */
 export type CohortRow = { month: string; guests: number; back30: number; back60: number; back90: number; backEver: number; matured: number };
@@ -89,6 +112,12 @@ export type BoardData = {
     cities: { planned: number; held: number };
     noShowRate: Kpi;
     answeredRate: Kpi;
+    /** Guests that month at their first MyTable event ever. */
+    newFaces: Kpi;
+    /** Share of that month's guests who were at an earlier event. */
+    returningShare: Kpi;
+    /** Of guests whose first Sunday was at least 60 days ago: booked again within 60 days. */
+    comeBack60: { rate: number | null; back: number; base: number };
   };
   hasAdSpend: boolean;
   /** Last day the ad costs are known for, and whether that is behind. */
@@ -121,6 +150,8 @@ export type BoardData = {
   funnel: { posthog: FunnelStep[] | null; waitlistNew: number; waitlistBooked: number };
   channels: ChannelRow[];
   cities: CityRow[];
+  /** The chosen month per city. */
+  cityMonth: CityMonthRow[];
   cohorts: CohortRow[];
   guests: { age: Share[]; company: Share[]; language: Share[]; newVsReturning: Share[] };
 };
@@ -154,11 +185,24 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
   // ---- revenue and seats by event month, last 12 months
   const monthRows = await q<{ month: string; revenue: number; seats: number }>(sql`
     select to_char(e.starts_at at time zone ${tz}, 'YYYY-MM') as month,
-           coalesce(sum(b.amount_cents), 0)::int as revenue, coalesce(sum(b.seats), 0)::int as seats
+           coalesce(sum(b.amount_cents), 0)::int as revenue, coalesce(sum(b.seats) filter (where b.lifecycle_status = 'active'), 0)::int as seats
     from bookings b join events e on e.id = b.event_id
     where ${sql.raw(PAID)} and e.starts_at >= ${`${first}-01`}::date and e.starts_at < ${`${shiftMonth(last, 1)}-01`}::date
     group by 1`);
   const byMonth = new Map(monthRows.map((r) => [r.month, r]));
+  // Guests per month, new or back (one definition: earlierVisit).
+  const guestRows = await q<{ month: string; guests: number; returning: number }>(sql`
+    with g as (
+      select distinct on (lower(trim(b.email)), to_char(e.starts_at at time zone ${tz}, 'YYYY-MM'))
+        lower(trim(b.email)) as email, to_char(e.starts_at at time zone ${tz}, 'YYYY-MM') as month, e.starts_at
+      from bookings b join events e on e.id = b.event_id
+      where ${sql.raw(SEATED)} and e.experience_type in ${sql.raw(SUNDAYS)}
+        and e.starts_at >= ${`${first}-01`}::date and e.starts_at < ${`${shiftMonth(last, 1)}-01`}::date
+      order by lower(trim(b.email)), to_char(e.starts_at at time zone ${tz}, 'YYYY-MM'), e.starts_at
+    )
+    select month, count(*)::int as guests, count(*) filter (where ${sql.raw(earlierVisit("g.email", "g.starts_at"))})::int as returning
+    from g group by 1`);
+  const guestsByMonth = new Map(guestRows.map((r) => [r.month, r]));
 
   // ---- membership revenue by the month it was paid (table may not exist yet)
   const paymentRows = await q<{ month: string; cents: number }>(sql`
@@ -179,6 +223,8 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       seats: r?.seats ?? 0,
       targetCents: monthlyTargetCents(key),
       future: key > month,
+      newGuests: (guestsByMonth.get(key)?.guests ?? 0) - (guestsByMonth.get(key)?.returning ?? 0),
+      returningGuests: guestsByMonth.get(key)?.returning ?? 0,
     };
   });
   const cur = byMonth.get(month);
@@ -226,12 +272,15 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
         select b.*, e.starts_at, e.city, e.capacity
         from bookings b join events e on e.id = b.event_id
         where ${sql.raw(PAID)} and e.starts_at >= ${start}::date and e.starts_at < ${end}::date
+      ), g as (
+        select lower(trim(b.email)) as email, min(e.starts_at) as starts_at
+        from bookings b join events e on e.id = b.event_id
+        where ${sql.raw(SEATED)} and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at >= ${start}::date and e.starts_at < ${end}::date
+        group by 1
       )
       select
-        (select count(distinct lower(email)) from m)::int as guests,
-        (select count(distinct lower(m.email)) from m where exists (
-          select 1 from bookings p join events pe on pe.id = p.event_id
-          where lower(p.email) = lower(m.email) and p.payment_status = 'paid' and pe.starts_at < m.starts_at and p.event_id <> m.event_id))::int as returning,
+        (select count(*) from g)::int as guests,
+        (select count(*) from g where ${sql.raw(earlierVisit("g.email", "g.starts_at"))})::int as returning,
         (select coalesce(sum(spots_sold), 0) from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
           and starts_at >= ${start}::date and starts_at < ${end}::date and starts_at < now())::int as held_sold,
         (select coalesce(sum(capacity), 0) from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
@@ -406,6 +455,38 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
     next: r.next_at ? { date: new Date(r.next_at).toISOString(), sold: r.next_sold ?? 0, capacity: r.next_capacity ?? 0 } : null,
   }));
 
+  // ---- the chosen month per city
+  const cityMonthRows = await q<{ city: string; sundays: number; seats: number; capacity: number; guests: number; returning: number; revenue: number; waitlist: number }>(sql`
+    with ev as (
+      select id, city, capacity, starts_at from events
+      where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
+        and starts_at >= ${`${monthStart} 00:00 Europe/Amsterdam`}::timestamptz and starts_at < ${`${nextStart} 00:00 Europe/Amsterdam`}::timestamptz
+    ), g as (
+      select distinct on (lower(trim(b.email)), ev.city) lower(trim(b.email)) as email, ev.city, ev.starts_at
+      from bookings b join ev on ev.id = b.event_id where ${sql.raw(SEATED)}
+      order by lower(trim(b.email)), ev.city, ev.starts_at
+    )
+    select c.city,
+      (select count(*) from ev where ev.city = c.city)::int as sundays,
+      (select coalesce(sum(capacity), 0) from ev where ev.city = c.city)::int as capacity,
+      (select coalesce(sum(b.seats), 0) from bookings b join ev on ev.id = b.event_id where ev.city = c.city and ${sql.raw(SEATED)})::int as seats,
+      (select coalesce(sum(b.amount_cents), 0) from bookings b join ev on ev.id = b.event_id where ev.city = c.city and ${sql.raw(PAID)})::int as revenue,
+      (select count(*) from g where g.city = c.city)::int as guests,
+      (select count(*) from g where g.city = c.city and ${sql.raw(earlierVisit("g.email", "g.starts_at"))})::int as returning,
+      (select count(distinct p.email) from ${sql.raw(PEOPLE)} p where lower(p.city) = lower(c.city))::int as waitlist
+    from (select distinct city from ev) c
+    order by seats desc, c.city`);
+  const cityMonth: CityMonthRow[] = cityMonthRows.map((r) => ({
+    city: r.city,
+    sundays: r.sundays,
+    seats: r.seats,
+    capacity: r.capacity,
+    newFaces: r.guests - r.returning,
+    returning: r.returning,
+    revenueCents: r.revenue,
+    waitlist: r.waitlist,
+  }));
+
   // ---- do they come back: guests who sat at a table, and whether they
   // booked another (later) Sunday. Cohorts by the month of the first Sunday.
   const SAT = `with sat as (
@@ -526,8 +607,7 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
         coalesce(date_part('year', age(e.starts_at, b.birth_date)),
           case (select w.preferences->'ageRange'->>0 from waitlist_signups w where lower(w.email) = lower(b.email) order by w.created_at desc limit 1)
             when '25_34' then 30 when '35_44' then 40 when '45_plus' then 50 when '18_24' then 22 else null end) as age_years,
-        exists (select 1 from bookings p join events pe on pe.id = p.event_id where lower(p.email) = lower(b.email)
-          and p.payment_status = 'paid' and pe.starts_at < e.starts_at and p.event_id <> b.event_id) as returning_guest
+        ${sql.raw(earlierVisit("lower(trim(b.email))", "e.starts_at"))} as returning_guest
       from bookings b join events e on e.id = b.event_id
       where ${sql.raw(PAID)} and b.amount_cents > 0 and b.created_at > now() - interval '90 days'
     )
@@ -584,6 +664,14 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       cities: { planned: f.planned_cities, held: f.held_cities },
       noShowRate: { value: ratio(f.no_shows, f.held_seats), previous: ratio(fp.no_shows, fp.held_seats) },
       answeredRate: { value: ratio(f.answered, f.bookings), previous: ratio(fp.answered, fp.bookings) },
+      newFaces: { value: f.guests - f.returning, previous: fp.guests - fp.returning },
+      returningShare: { value: ratio(f.returning, f.guests), previous: ratio(fp.returning, fp.guests) },
+      comeBack60: (() => {
+        const ripe = cohorts.filter((c) => c.matured >= 60);
+        const base = ripe.reduce((sum, c) => sum + c.guests, 0);
+        const back = ripe.reduce((sum, c) => sum + c.back60, 0);
+        return { rate: ratio(back, base), back, base };
+      })(),
     },
     hasAdSpend,
     adSpendThrough,
@@ -618,6 +706,7 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
     funnel: { posthog, waitlistNew: wf?.signups ?? 0, waitlistBooked: wf?.booked ?? 0 },
     channels,
     cities,
+    cityMonth,
     cohorts,
     guests: {
       age: [

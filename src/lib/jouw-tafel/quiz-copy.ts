@@ -377,7 +377,7 @@ const nl: QuizCopy = {
   },
   foto: {
     title: "Goed gezelschap onthoud je",
-    body: "Met een foto herkennen je tafelgenoten je na de zondag. Zo schuif je een volgende keer weer aan bij de mensen met wie het gezellig was. Alleen zij zien je foto.",
+    body: "Met een foto herkennen je tafelgenoten je na de zondag. Zo schuif je een volgende keer weer aan bij de mensen met wie het gezellig was. Alleen gasten van dezelfde middag zien je foto.",
     pick: "Kies een foto",
     change: "Andere foto",
     later: "Liever niet",
@@ -634,7 +634,7 @@ const en: QuizCopy = {
   },
   foto: {
     title: "Good company is worth remembering",
-    body: "With a photo, your tablemates recognise you after the Sunday. That way you can sit down again with the people you had a good time with. Only they see your photo.",
+    body: "With a photo, your tablemates recognise you after the Sunday. That way you can sit down again with the people you had a good time with. Only guests of the same afternoon see your photo.",
     pick: "Choose a photo",
     change: "Another photo",
     later: "No thanks",

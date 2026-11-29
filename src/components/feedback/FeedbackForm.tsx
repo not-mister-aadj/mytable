@@ -13,10 +13,7 @@ const COPY = {
       `${name ? `Hoi ${name}, hoe` : "Hoe"} was je middag ${venue ? `bij ${venue}` : `in ${city}`}?`,
     moodSub: "Een paar korte vragen, 1 minuut.",
     moods: { great: "Geweldig", good: "Leuk", meh: "Matig", bad: "Niet leuk" } as Record<Mood, string>,
-    photoTitle: "Zo herkennen zij jou ook",
-    photoNote: "Met een foto weten je tafelgenoten meteen wie je bent. Alleen zij zien hem.",
     photoAdd: "Foto toevoegen",
-    photoDone: "Je foto staat erop",
     photoChange: "Wijzig",
     photoBusy: "Bezig…",
     photoError: "Je foto opslaan lukte niet. Probeer het opnieuw.",
@@ -41,6 +38,17 @@ const COPY = {
     more: "Vertel er iets meer over (mag ook leeg)",
     wantTitle: "Wie wil je vaker zien?",
     wantNote: "Tik wie je graag terugziet. Kiezen jullie elkaar, dan zetten we jullie eerder weer bij elkaar. Niemand ziet wat je aanvinkt.",
+    othersTitle: "Iemand van een andere tafel gesproken?",
+    othersNote: "Kiezen jullie elkaar, dan zetten we jullie eerder bij elkaar. Niemand ziet wat je aanvinkt.",
+    othersPicked: "Ook gekozen:",
+    othersSee: (n: number) => `Bekijk de andere tafels (${n} ${n === 1 ? "gast" : "gasten"})`,
+    othersTip: "Je kreeg een tip over",
+    othersDone: "Klaar",
+    table: (n: number) => `Tafel ${n}`,
+    otherTable: "Andere tafel",
+    me: "Jij",
+    photoAddShort: "+ foto",
+    photoWhy: "Voeg een profielfoto toe, dan herkennen anderen je makkelijker.",
     nextTitle: "Je volgende zondag",
     seats: (n: number) => `nog ${n} ${n === 1 ? "plek" : "plekken"}`,
     reserve: "Reserveer",
@@ -68,10 +76,7 @@ const COPY = {
       `${name ? `Hi ${name}, how` : "How"} was your afternoon ${venue ? `at ${venue}` : `in ${city}`}?`,
     moodSub: "A few short questions, 1 minute.",
     moods: { great: "Amazing", good: "Nice", meh: "So-so", bad: "Not great" } as Record<Mood, string>,
-    photoTitle: "So they recognise you too",
-    photoNote: "With a photo your tablemates know right away who you are. Only they see it.",
     photoAdd: "Add photo",
-    photoDone: "Your photo is on",
     photoChange: "Change",
     photoBusy: "Saving…",
     photoError: "Saving your photo didn't work. Please try again.",
@@ -96,6 +101,17 @@ const COPY = {
     more: "Tell us a bit more (optional)",
     wantTitle: "Who would you like to see again?",
     wantNote: "Tap who you'd like to see again. If you choose each other, we're more likely to seat you together again. Nobody sees what you tick.",
+    othersTitle: "Talked to someone from another table?",
+    othersNote: "If you choose each other, we're more likely to seat you together. Nobody sees what you tick.",
+    othersPicked: "Also chosen:",
+    othersSee: (n: number) => `See the other tables (${n} ${n === 1 ? "guest" : "guests"})`,
+    othersTip: "You got a tip about",
+    othersDone: "Done",
+    table: (n: number) => `Table ${n}`,
+    otherTable: "Another table",
+    me: "You",
+    photoAddShort: "+ photo",
+    photoWhy: "Add a profile photo so others recognise you more easily.",
     nextTitle: "Your next Sunday",
     seats: (n: number) => `${n} ${n === 1 ? "seat" : "seats"} left`,
     reserve: "Reserve",
@@ -313,35 +329,10 @@ export function FeedbackForm({ page, token, mailAnswer = null }: { page: Feedbac
       setPhotoBusy(false);
     }
   }
-  const ownPhoto = page.photoUrl ? null : (
-    <div className="mt-5">
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-wine/20 bg-white/60 p-3">
-        {myPhoto ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={myPhoto} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
-        ) : (
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-burgundy/[0.1] text-burgundy">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.2-2h6.6l1.2 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" />
-              <circle cx="12" cy="13" r="3.2" />
-            </svg>
-          </span>
-        )}
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-wine">{myPhoto ? t.photoDone : t.photoTitle}</span>
-          {myPhoto ? null : <span className="mt-0.5 block text-xs leading-snug text-wine/60">{t.photoNote}</span>}
-        </span>
-        <button
-          type="button"
-          disabled={photoBusy}
-          onClick={() => photoInput.current?.click()}
-          className={`w-full shrink-0 rounded-full px-4 py-2.5 text-sm font-semibold transition disabled:opacity-60 sm:w-auto sm:py-2 ${
-            myPhoto ? "text-burgundy underline decoration-burgundy/30 underline-offset-4" : "bg-burgundy text-cream hover:bg-wine"
-          }`}
-        >
-          {photoBusy ? t.photoBusy : myPhoto ? t.photoChange : t.photoAdd}
-        </button>
-      </div>
+  // Their own photo: the first tile ("Jij"), tap to add or change it.
+  const ownSrc = myPhoto ?? page.photoUrl;
+  const photoControls = (
+    <>
       {photoError ? <p className="mt-2 text-sm text-red-800">{t.photoError}</p> : null}
       <input
         ref={photoInput}
@@ -364,12 +355,45 @@ export function FeedbackForm({ page, token, mailAnswer = null }: { page: Feedbac
           }}
         />
       ) : null}
-    </div>
+    </>
+  );
+  const meTile = (
+    <button
+      type="button"
+      disabled={photoBusy}
+      onClick={() => photoInput.current?.click()}
+      aria-label={ownSrc ? t.photoChange : t.photoAdd}
+      className={`flex flex-col items-center gap-2 rounded-2xl border px-1 pb-3 pt-3.5 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burgundy/50 disabled:opacity-60 ${
+        ownSrc ? "border-wine/10 bg-white/60" : "border-dashed border-burgundy/40 bg-burgundy/[0.04] hover:bg-burgundy/[0.07]"
+      }`}
+    >
+      <span className="relative">
+        {ownSrc ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={ownSrc} alt="" className="h-14 w-14 rounded-full object-cover sm:h-16 sm:w-16" />
+        ) : (
+          <span aria-hidden className="flex h-14 w-14 items-center justify-center rounded-full bg-burgundy/[0.1] text-burgundy sm:h-16 sm:w-16">
+            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.2-2h6.6l1.2 2h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" />
+              <circle cx="12" cy="13" r="3.2" />
+            </svg>
+          </span>
+        )}
+        {ownSrc ? null : (
+          <span aria-hidden className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-burgundy text-sm font-bold leading-none text-cream ring-2 ring-white">
+            +
+          </span>
+        )}
+      </span>
+      <span className="text-sm font-semibold text-wine">{t.me}</span>
+      <span className="-mt-1.5 text-xs font-medium text-burgundy">{photoBusy ? t.photoBusy : ownSrc ? t.photoChange : t.photoAddShort}</span>
+    </button>
   );
 
   /** Who they'd like to see again: a tile per tablemate, with their photo. */
   const mateTiles = (
-    <div className={`mt-5 grid gap-2 sm:grid-cols-4 sm:gap-3 ${page.tablemates.length % 3 === 0 || page.tablemates.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}>
+    <div className={`mt-5 grid gap-2 sm:grid-cols-4 sm:gap-3 ${(page.tablemates.length + 1) % 3 === 0 || page.tablemates.length + 1 > 4 ? "grid-cols-3" : "grid-cols-2"}`}>
+      {meTile}
       {page.tablemates.map((m) => {
         const on = state.wantToSee.includes(m.bookingId);
         return (
@@ -405,6 +429,90 @@ export function FeedbackForm({ page, token, mailAnswer = null }: { page: Feedbac
       })}
     </div>
   );
+
+  /** Someone from another table: one quiet link, the list in a sheet. Tips on top. */
+  const [othersOpen, setOthersOpen] = useState(false);
+  const pickedOthers = page.otherTables.filter((o) => state.wantToSee.includes(o.bookingId));
+  const tipped = page.otherTables.filter((o) => o.tip);
+  const untipped = page.otherTables.filter((o) => !o.tip);
+  const otherRow = (o: FeedbackPage["otherTables"][number]) => {
+    const on = state.wantToSee.includes(o.bookingId);
+    return (
+      <li key={o.bookingId}>
+        <button
+          type="button"
+          aria-pressed={on}
+          onClick={() => toggle("wantToSee", o.bookingId)}
+          className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-burgundy/[0.04]"
+        >
+          {o.photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={o.photoUrl} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+          ) : (
+            <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-burgundy/[0.1] text-sm font-semibold text-burgundy">
+              {o.firstName.charAt(0).toLocaleUpperCase()}
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate text-[0.95rem] font-medium text-wine">{o.firstName}</span>
+          <span
+            aria-hidden
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold transition ${on ? "bg-burgundy text-cream" : "ring-1 ring-wine/25"}`}
+          >
+            {on ? "✓" : ""}
+          </span>
+        </button>
+      </li>
+    );
+  };
+  const otherTables =
+    page.otherTables.length === 0 ? null : (
+      <>
+        <button
+          type="button"
+          onClick={() => setOthersOpen(true)}
+          className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-wine/10 bg-white px-3 py-3 text-left transition hover:border-burgundy/40 active:scale-[0.99]"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-wine">
+              {pickedOthers.length > 0 ? `${t.othersPicked} ${pickedOthers.map((o) => o.firstName).join(", ")}` : t.othersTitle}
+            </span>
+            <span className="mt-0.5 block text-xs text-burgundy">{t.othersSee(page.otherTables.length)}</span>
+          </span>
+          <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-burgundy" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        </button>
+        {othersOpen ? (
+          <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={t.othersTitle}>
+            <button type="button" aria-label={t.othersDone} onClick={() => setOthersOpen(false)} className="absolute inset-0 bg-wine/30" />
+            <div className="relative max-h-[80vh] w-full overflow-y-auto rounded-t-3xl bg-[#fbf7f2] px-4 pb-6 pt-3 shadow-2xl sm:max-w-md sm:rounded-3xl">
+              <div aria-hidden className="mx-auto mb-3 h-1 w-10 rounded-full bg-wine/15 sm:hidden" />
+              <p className="px-2 font-serif text-xl font-medium text-wine">{t.othersTitle}</p>
+              <p className="mt-1 px-2 text-xs leading-snug text-wine/55">{t.othersNote}</p>
+              {tipped.length > 0 ? (
+                <div className="mt-4">
+                  <p className="px-2 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-burgundy/70">{t.othersTip}</p>
+                  <ul className="mt-1">{tipped.map(otherRow)}</ul>
+                </div>
+              ) : null}
+              {[...new Set(untipped.map((o) => o.table))].map((table) => (
+                <div key={table ?? "none"} className="mt-4">
+                  <p className="px-2 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-wine/45">{table ? t.table(table) : t.otherTable}</p>
+                  <ul className="mt-1">{untipped.filter((o) => o.table === table).map(otherRow)}</ul>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => setOthersOpen(false)}
+                className="mt-5 w-full rounded-full bg-burgundy px-5 py-3 text-sm font-semibold text-cream transition hover:bg-wine"
+              >
+                {t.othersDone}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </>
+    );
 
   if (sent) {
     // One next step: the next Sunday. Becoming a member is a line under it.
@@ -583,7 +691,9 @@ export function FeedbackForm({ page, token, mailAnswer = null }: { page: Feedbac
               <h1 className="font-serif text-3xl font-medium text-wine sm:text-4xl">{t.wantTitle}</h1>
               <p className="mt-1.5 text-sm leading-relaxed text-wine/60">{t.wantNote}</p>
               {mateTiles}
-              {ownPhoto}
+              {ownSrc ? null : <p className="mt-2.5 text-xs leading-snug text-wine/60">{t.photoWhy}</p>}
+              {otherTables}
+              {photoControls}
               {nav({ primary: state.wantToSee.length > 0 ? (last ? t.save : t.next) : t.skip, primaryStyle: state.wantToSee.length > 0 ? "solid" : "ghost", onPrimary: next })}
             </>
           )}

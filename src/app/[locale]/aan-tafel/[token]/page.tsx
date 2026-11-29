@@ -75,7 +75,7 @@ const COPY = {
       add: "Voeg een profielfoto toe",
       change: "Wijzig foto",
       who: "Wie ziet mijn profielfoto?",
-      note: "Alleen je tafelgenoten, in het feedbackformulier na afloop. En mensen die je als vriend hebben toegevoegd, in hun vriendenlijst.",
+      note: "Alleen gasten van dezelfde middag, in het feedbackformulier na afloop. En mensen die je als vriend hebben toegevoegd, in hun vriendenlijst.",
       failed: "Uploaden lukte niet. Probeer het nog eens.",
     },
     game: {
@@ -226,7 +226,7 @@ const COPY = {
       add: "Add a profile photo",
       change: "Change photo",
       who: "Who sees my profile photo?",
-      note: "Only your tablemates, in the feedback form afterwards. And people who added you as a friend, in their friends list.",
+      note: "Only guests of the same afternoon, in the feedback form afterwards. And people who added you as a friend, in their friends list.",
       failed: "Upload didn't work. Please try again.",
     },
     game: {

@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { getDb } from "@/db/index";
 import { bookingFeedback, bookings, eventGroups, eventVenues, events, inviteSubscribers, venues } from "@/db/schema";
 import { jouwTafelLogInPath, jouwTafelSettingsPath, type Locale } from "@/i18n/config";
@@ -16,6 +16,7 @@ import { loadBookedMatchCounts } from "@/lib/tafelvrienden/server";
 import { normalizeEmail } from "@/lib/customers/normalize";
 import { DISLIKED_REASONS, LIKED_REASONS, onlyKnown, type DislikedReason, type LikedReason, isSpendRange, type SpendRange } from "@/lib/feedback-reasons";
 import { bookingBlockedUntil } from "@/lib/missed-sundays/server";
+import { orderOthers, tipsFor, type OtherGuest } from "@/lib/feedback-others";
 
 /**
  * "Hoe was je middag?": the page behind the 20:00 mail on the Sunday itself,
@@ -91,6 +92,8 @@ export type FeedbackPage = {
   /** First names at their table (not themselves), for "wie wil je vaker zien". */
   /** photoUrl: their profile photo, so they are easy to recognise when picking who to see again. */
   tablemates: { bookingId: string; firstName: string; photoUrl: string | null }[];
+  /** Guests at the other tables in the same bar, tips first (feedback-others.ts). */
+  otherTables: OtherGuest[];
   /** The next bookable Sunday Social in this city, or else in another city they follow. */
   next: {
     eventId: string;
@@ -170,6 +173,27 @@ export async function loadFeedbackPage(bookingId: string, now = Date.now()): Pro
         .orderBy(asc(bookings.createdAt))
     : [];
   const photos = await getProfilePhotos([booking.email, ...mates.map((m) => m.email)]).catch(() => new Map<string, string>());
+
+  // The other tables in the same bar, with their photos (guests of the same afternoon).
+  const tips = tipsFor(event.extras, booking.id);
+  const others = group
+    ? await db
+        .select({ id: bookings.id, name: bookings.customerName, email: bookings.email, table: eventGroups.number })
+        .from(bookings)
+        .innerJoin(eventGroups, eq(eventGroups.id, bookings.groupId))
+        .where(
+          and(
+            eq(eventGroups.eventId, event.id),
+            eq(eventGroups.venueId, group.venueId),
+            ne(bookings.groupId, group.id),
+            eq(bookings.paymentStatus, "paid"),
+            eq(bookings.lifecycleStatus, "active"),
+            isNull(bookings.cancelledLateAt),
+            isNull(bookings.noShowAt),
+          ),
+        )
+    : [];
+  const otherPhotos = await getProfilePhotos(others.map((o) => o.email)).catch(() => new Map<string, string>());
 
   const membership = await getRunningMembershipByEmail(booking.email).catch(() => null);
   // "Sunday Social · 35+": the next one never has another age group.
@@ -290,6 +314,15 @@ export async function loadFeedbackPage(bookingId: string, now = Date.now()): Pro
     tablemates: mates
       .filter((m) => m.id !== booking.id)
       .map((m) => ({ bookingId: m.id, firstName: firstName(m.name) || "Gast", photoUrl: photos.get(normalizeEmail(m.email)) ?? null })),
+    otherTables: orderOthers(
+      others.map((o) => ({
+        bookingId: o.id,
+        firstName: firstName(o.name) || "Gast",
+        photoUrl: otherPhotos.get(normalizeEmail(o.email)) ?? null,
+        table: o.table ?? null,
+        tip: tips.has(o.id),
+      })),
+    ),
     next:
       !blocked && nextEvent && nextPath
         ? {
@@ -359,6 +392,8 @@ export async function saveFeedback(bookingId: string, input: Partial<FeedbackSta
     ? (await getDb().select({ venueId: eventGroups.venueId }).from(eventGroups).where(eq(eventGroups.id, booking.groupId)).limit(1))[0]?.venueId ?? null
     : null;
   const allowed = new Set(page.tablemates.map((m) => m.bookingId));
+  // Want-to-see may also name someone at another table; missing only the own table.
+  const wantable = new Set([...allowed, ...page.otherTables.map((o) => o.bookingId)]);
   const values = {
     ...(input.mood !== undefined ? { mood: isMood(input.mood) ? input.mood : null } : {}),
     ...(input.venueRating !== undefined ? { venueRating: stars(input.venueRating) } : {}),
@@ -369,7 +404,7 @@ export async function saveFeedback(bookingId: string, input: Partial<FeedbackSta
     ...(input.improve !== undefined ? { improve: text(input.improve, 1000) || null } : {}),
     ...(input.contactOk !== undefined ? { contactOk: Boolean(input.contactOk) } : {}),
     ...(input.missing !== undefined ? { missing: (input.missing ?? []).filter((id) => allowed.has(id)) } : {}),
-    ...(input.wantToSee !== undefined ? { wantToSee: (input.wantToSee ?? []).filter((id) => allowed.has(id)) } : {}),
+    ...(input.wantToSee !== undefined ? { wantToSee: (input.wantToSee ?? []).filter((id) => wantable.has(id)) } : {}),
   };
   await getDb()
     .insert(bookingFeedback)

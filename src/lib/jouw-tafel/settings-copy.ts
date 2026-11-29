@@ -174,7 +174,7 @@ const nl: SettingsCopy = {
     change: "Wijzig foto",
     remove: "Verwijder",
     removed: "Foto verwijderd",
-    note: "Alleen je tafelgenoten zien je foto, als ze na afloop kiezen wie ze terug willen zien. Zo herkennen ze je meteen.",
+    note: "Alleen gasten van dezelfde middag zien je foto, als ze na afloop kiezen wie ze terug willen zien. Zo herkennen ze je meteen.",
   },
   intro: {
     note: "Je tafelgenoten zien dit. We gebruiken het bij elke volgende zondag.",
@@ -288,7 +288,7 @@ const en: SettingsCopy = {
     change: "Change photo",
     remove: "Remove",
     removed: "Photo removed",
-    note: "Only your tablemates see your photo, when they pick who they would like to see again afterwards. It helps them recognise you.",
+    note: "Only guests of the same afternoon see your photo, when they pick who they would like to see again afterwards. It helps them recognise you.",
   },
   intro: {
     note: "Your table sees this. We use it for every next Sunday.",

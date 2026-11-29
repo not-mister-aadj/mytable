@@ -1,35 +1,21 @@
 import {
   agendaPath,
   ambassadorsPath,
-  blogCategoryPath,
   blogPath,
   blogPostPath,
-  chefsSpecialLpCityPath,
-  chefsSpecialLpPath,
-  experiencePath,
-  girlsOnlyCityPath,
+  jouwTafelMembershipPath,
   localePath,
   privacyPath,
+  sundayTableLocationPath,
   sundayTableLpCityPath,
   sundayTableLpPath,
   termsPath,
-  wineTastingLpCityPath,
-  wineTastingLpPath,
-  wineWalkLpCityPath,
-  wineWalkLpPath,
 } from "@/i18n/config";
-import {
-  BLOG_CATEGORY_ORDER,
-  getBlogPostsSorted,
-} from "@/data/blog";
-import { listFormatLpCities } from "@/data/format-lp-cities";
-import { listGirlsOnlyCities } from "@/data/girls-only-cities";
-import {
-  SUNDAY_TABLE_LP_CITIES,
-  sundayTableLpCityFromSlug,
-} from "@/data/sunday-table-lp-cities";
-import { getAgendaExperiences } from "@/lib/experiences";
-import { absoluteImageUrl, absoluteUrl, getSeoSiteUrl } from "@/lib/seo/site";
+import { getBlogPostsSorted } from "@/data/blog";
+import { getGirlsOnlyCity } from "@/data/girls-only-cities";
+import { getUpcomingSundaySocialDates } from "@/lib/seo/sitemap-dates";
+import { INDEXED_CITY_SLUGS } from "@/lib/seo/retired";
+import { absoluteUrl, getSeoSiteUrl } from "@/lib/seo/site";
 
 type ChangeFreq =
   | "always"
@@ -107,6 +93,9 @@ function pair(input: {
   ];
 }
 
+/** Only what should rank (SEO clean-up, 29 Nov 2026): home, Sunday Social and
+ * its live cities, the coming dates, agenda, membership, the blog posts that
+ * fit, and the legal pages. Retired pages redirect (src/lib/seo/retired.ts). */
 export async function collectSitemapUrls(): Promise<SitemapUrl[]> {
   getSeoSiteUrl();
   const now = new Date();
@@ -120,28 +109,6 @@ export async function collectSitemapUrls(): Promise<SitemapUrl[]> {
       lastmod: now,
       images: [absoluteUrl("/girls-only/hero-poster.jpg")],
     }),
-    // Sunday Social cities are covered by their Sunday Social landing pages
-    // below, which share the same URL.
-    ...listGirlsOnlyCities()
-      .filter((city) => !sundayTableLpCityFromSlug(city.slug))
-      .flatMap((city) =>
-      pair({
-        nlPath: girlsOnlyCityPath("nl", city.slug),
-        enPath: girlsOnlyCityPath("en", city.slug),
-        changefreq: "daily",
-        priority: 0.92,
-        lastmod: now,
-        images: [absoluteUrl(city.heroImage)],
-      }),
-    ),
-    ...pair({
-      nlPath: ambassadorsPath("nl"),
-      enPath: ambassadorsPath("en"),
-      changefreq: "monthly",
-      priority: 0.5,
-      lastmod: now,
-      images: [absoluteUrl("/girls-only/group-bar.jpg")],
-    }),
     ...pair({
       nlPath: sundayTableLpPath("nl"),
       enPath: sundayTableLpPath("en"),
@@ -150,70 +117,17 @@ export async function collectSitemapUrls(): Promise<SitemapUrl[]> {
       lastmod: now,
       images: [absoluteUrl("/girls-only/table-group.jpg")],
     }),
-    ...SUNDAY_TABLE_LP_CITIES.flatMap((city) =>
-      pair({
-        nlPath: sundayTableLpCityPath("nl", city.slug),
-        enPath: sundayTableLpCityPath("en", city.slug),
+    ...INDEXED_CITY_SLUGS.flatMap((slug) => {
+      const hero = getGirlsOnlyCity(slug)?.heroImage;
+      return pair({
+        nlPath: sundayTableLpCityPath("nl", slug),
+        enPath: sundayTableLpCityPath("en", slug),
         changefreq: "weekly",
         priority: 0.93,
         lastmod: now,
-        images: [absoluteUrl("/girls-only/table-group.jpg")],
-      }),
-    ),
-    ...pair({
-      nlPath: wineTastingLpPath("nl"),
-      enPath: wineTastingLpPath("en"),
-      changefreq: "weekly",
-      priority: 0.85,
-      lastmod: now,
-      images: [absoluteUrl("/girls-only/wine-moment.jpg")],
+        images: [absoluteUrl(hero ?? "/girls-only/table-group.jpg")],
+      });
     }),
-    ...listFormatLpCities().flatMap((city) =>
-      pair({
-        nlPath: wineTastingLpCityPath("nl", city.slug),
-        enPath: wineTastingLpCityPath("en", city.slug),
-        changefreq: "weekly",
-        priority: 0.8,
-        lastmod: now,
-        images: [absoluteUrl(city.heroImage)],
-      }),
-    ),
-    ...pair({
-      nlPath: wineWalkLpPath("nl"),
-      enPath: wineWalkLpPath("en"),
-      changefreq: "weekly",
-      priority: 0.85,
-      lastmod: now,
-      images: [absoluteUrl("/girls-only/duo-table.jpg")],
-    }),
-    ...listFormatLpCities().flatMap((city) =>
-      pair({
-        nlPath: wineWalkLpCityPath("nl", city.slug),
-        enPath: wineWalkLpCityPath("en", city.slug),
-        changefreq: "weekly",
-        priority: 0.8,
-        lastmod: now,
-        images: [absoluteUrl(city.heroImage)],
-      }),
-    ),
-    ...pair({
-      nlPath: chefsSpecialLpPath("nl"),
-      enPath: chefsSpecialLpPath("en"),
-      changefreq: "weekly",
-      priority: 0.85,
-      lastmod: now,
-      images: [absoluteUrl("/girls-only/table-group.jpg")],
-    }),
-    ...listFormatLpCities().flatMap((city) =>
-      pair({
-        nlPath: chefsSpecialLpCityPath("nl", city.slug),
-        enPath: chefsSpecialLpCityPath("en", city.slug),
-        changefreq: "weekly",
-        priority: 0.8,
-        lastmod: now,
-        images: [absoluteUrl(city.heroImage)],
-      }),
-    ),
     ...pair({
       nlPath: agendaPath("nl"),
       enPath: agendaPath("en"),
@@ -222,27 +136,32 @@ export async function collectSitemapUrls(): Promise<SitemapUrl[]> {
       lastmod: now,
     }),
     ...pair({
+      nlPath: jouwTafelMembershipPath("nl"),
+      enPath: jouwTafelMembershipPath("en"),
+      changefreq: "monthly",
+      priority: 0.7,
+      lastmod: now,
+    }),
+    ...pair({
+      nlPath: ambassadorsPath("nl"),
+      enPath: ambassadorsPath("en"),
+      changefreq: "monthly",
+      priority: 0.4,
+      lastmod: now,
+    }),
+    ...pair({
       nlPath: blogPath("nl"),
       enPath: blogPath("en"),
       changefreq: "weekly",
-      priority: 0.75,
+      priority: 0.6,
       lastmod: now,
     }),
-    ...BLOG_CATEGORY_ORDER.flatMap((category) =>
-      pair({
-        nlPath: blogCategoryPath("nl", category),
-        enPath: blogCategoryPath("en", category),
-        changefreq: "weekly",
-        priority: 0.68,
-        lastmod: now,
-      }),
-    ),
     ...getBlogPostsSorted().flatMap((post) =>
       pair({
         nlPath: blogPostPath("nl", post.slug),
         enPath: blogPostPath("en", post.slug),
         changefreq: "monthly",
-        priority: post.featured ? 0.72 : 0.65,
+        priority: 0.65,
         lastmod: post.updatedAt ?? post.publishedAt,
         images: [absoluteUrl(post.image)],
       }),
@@ -263,26 +182,22 @@ export async function collectSitemapUrls(): Promise<SitemapUrl[]> {
     }),
   ];
 
+  // The coming Sundays, each with its own page.
   try {
-    const experiences = await getAgendaExperiences("nl");
-    for (const experience of experiences) {
-      if (!experience.slug) continue;
-      const image = absoluteImageUrl(experience.image);
-      const closed =
-        experience.status === "soldOut" || experience.status === "closed";
+    for (const d of await getUpcomingSundaySocialDates()) {
+      if (!(INDEXED_CITY_SLUGS as readonly string[]).includes(d.citySlug)) continue;
       urls.push(
         ...pair({
-          nlPath: experiencePath("nl", experience.slug),
-          enPath: experiencePath("en", experience.slug),
+          nlPath: sundayTableLocationPath("nl", d.citySlug, d.date),
+          enPath: sundayTableLocationPath("en", d.citySlug, d.date),
           changefreq: "daily",
-          priority: closed ? 0.4 : experience.femaleOnly ? 0.85 : 0.8,
-          lastmod: experience.startsAt ?? now,
-          images: image ? [image] : undefined,
+          priority: 0.85,
+          lastmod: d.updatedAt ?? now,
         }),
       );
     }
   } catch (err) {
-    console.error("[sitemap] failed to load events", err);
+    console.error("[sitemap] failed to load Sunday Social dates", err);
   }
 
   return urls;

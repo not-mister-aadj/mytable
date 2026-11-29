@@ -295,7 +295,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     locale === "en"
       ? `Sunday Social in ${city.name} on ${dateLabel}, at one of our partner wine bars.`
       : `Sunday Social in ${city.name} op ${dateLabel}, bij een van onze partner-wijnbars.`;
-  return { title, description };
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: absoluteUrl(sundayTableLocationPath(locale as Locale, city.slug, date)),
+      languages: {
+        nl: absoluteUrl(sundayTableLocationPath("nl", city.slug, date)),
+        en: absoluteUrl(sundayTableLocationPath("en", city.slug, date)),
+      },
+    },
+  };
 }
 
 export default async function SundayTableEventPage({ params }: Props) {

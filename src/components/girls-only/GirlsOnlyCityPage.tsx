@@ -25,6 +25,7 @@ import {
   websiteJsonLd,
 } from "@/lib/seo/json-ld";
 import { buildPageMetadata } from "@/lib/seo/metadata";
+import { isIndexedCity } from "@/lib/seo/retired";
 import { absoluteUrl } from "@/lib/seo/site";
 import type { Metadata } from "next";
 
@@ -42,6 +43,8 @@ export function girlsOnlyCityMetadata(
     title: labels.meta.title,
     description: labels.meta.description,
     image: city.heroImage,
+    // Waitlist-only cities stay out of Google until they go live.
+    noIndex: !isIndexedCity(city.slug),
   });
 }
 

@@ -9,10 +9,7 @@ import {
   defaultBookingFilters,
   type BookingFilters,
 } from "@/components/admin/bookings/BookingsFilters";
-import {
-  BookingsInsightBanner,
-  BookingsKpiBar,
-} from "@/components/admin/bookings/BookingsKpiBar";
+import { BookingsInsightBanner } from "@/components/admin/bookings/BookingsKpiBar";
 import { BookingsTable } from "@/components/admin/bookings/BookingsTable";
 import { eventOccupancyState } from "@/components/admin/bookings/booking-utils";
 import { matchesBookingStatusFilter } from "@/lib/booking-lifecycle";
@@ -134,7 +131,6 @@ export function BookingsOperationsView({
       </div>
 
       <BookingsInsightBanner kpis={data.kpis} />
-      <BookingsKpiBar kpis={data.kpis} />
 
       <div className="rounded-2xl border border-border-subtle/80 bg-cream/60 p-5 shadow-[0_8px_30px_rgba(43,13,18,0.03)] sm:p-6">
         <BookingsFilters

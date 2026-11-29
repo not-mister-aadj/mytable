@@ -3,9 +3,11 @@ import { BOARD_PERIODS } from "@/lib/admin/board-data";
 import type { BoardData, Kpi, Share } from "@/lib/admin/board-data";
 import { SnapshotButton } from "./SnapshotButton";
 
-/** The Board: five questions, each with its own numbers and chart.
- * Growth, where guests come from, whether they come back, whether the
- * Sundays fill up, and who the guest is. */
+/** Cijfers: every number on one page, no tabs. The month at the top, then
+ * per city, growth per month, whether guests come back, members, how it was,
+ * where guests come from, the coming Sundays and who the guest is. */
+
+export type FeedbackSummary = { answered: number; mailed: number; nps: number | null; stars: number | null; picked: number; mutual: number };
 
 const euro = (cents: number | null, digits = 0) =>
   cents === null ? "–" : `€${(cents / 100).toLocaleString("nl-NL", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
@@ -50,6 +52,7 @@ function Delta({ kpi, good, format, label: compare = "vs vorige maand" }: { kpi:
 const card = "rounded-xl border border-border-subtle bg-beige/60 break-inside-avoid";
 const th = "px-4 py-2.5 font-medium";
 const headRow = "border-b border-border-subtle text-xs uppercase tracking-[0.06em] text-wine/50";
+const td = "px-4 py-2.5 text-right tabular-nums";
 
 function Stat({ label, value, tone, children }: { label: string; value: string; tone?: "bad"; children?: React.ReactNode }) {
   return (
@@ -61,13 +64,13 @@ function Stat({ label, value, tone, children }: { label: string; value: string; 
   );
 }
 
-function Question({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+function Section({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="space-y-4 border-t border-border-subtle pt-8 print:pt-4">
-      <h2 className="flex items-baseline gap-3 font-serif text-2xl text-burgundy">
-        <span className="text-sm tabular-nums text-wine/40">{n}</span>
-        {title}
-      </h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 className="font-serif text-2xl text-burgundy">{title}</h2>
+        {aside}
+      </div>
       {children}
     </section>
   );
@@ -132,23 +135,41 @@ function ShareBar({ title, shares }: { title: string; shares: Share[] }) {
   );
 }
 
+function Legend({ items }: { items: { swatch: string; label: string }[] }) {
+  return (
+    <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-wine/55">
+      {items.map((i) => (
+        <span key={i.label} className="flex items-center gap-1.5">
+          <span className={i.swatch} /> {i.label}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 export function BoardView({
   data,
+  feedback,
   monthHref,
   eventHref,
   periodHref,
+  feedbackHref,
+  waitlistHref,
 }: {
   data: BoardData;
+  feedback: FeedbackSummary | null;
   monthHref: (month: string) => string;
   eventHref: (id: string) => string;
   periodHref: (days: number) => string;
+  feedbackHref: string;
+  waitlistHref: string;
 }) {
   const k = data.kpis;
   const maxRevenue = Math.max(1, ...data.months.map((m) => Math.max(m.revenueCents, m.targetCents ?? 0)));
+  const maxGuests = Math.max(1, ...data.months.map((m) => m.newGuests + m.returningGuests));
   const hasMembershipRevenue = data.months.some((m) => m.membershipCents > 0);
   const funnelTop = data.funnel.posthog?.[0]?.count ?? 0;
   const contribution = data.unit.contributionCents;
-  const maxWeekSeats = Math.max(1, ...data.weeks.map((w) => w.seats));
   const points = data.series.points;
   const maxDaySeats = Math.max(1, ...points.map((d) => d.seats));
   const maxDaySpend = Math.max(1, ...points.map((d) => d.spendCents ?? 0));
@@ -157,8 +178,24 @@ export function BoardView({
   const periodLabel = periodName(data.period.days);
   const bucketName = (day: string) => (data.series.bucket === "week" ? `Week van ${dayShort(day)}` : dayShort(day));
   const r = data.retention;
-  const comeBack = r.attended > 0 ? r.cameBack / r.attended : null;
   const newest = [...data.cohorts].reverse();
+  const thisMonth = monthName(data.month, false);
+  const returningNow = data.months.find((m) => m.month === data.month);
+  const cityTotal = data.cityMonth.reduce(
+    (t, c) => ({
+      sundays: t.sundays + c.sundays,
+      seats: t.seats + c.seats,
+      capacity: t.capacity + c.capacity,
+      newFaces: t.newFaces + c.newFaces,
+      returning: t.returning + c.returning,
+      revenueCents: t.revenueCents + c.revenueCents,
+    }),
+    { sundays: 0, seats: 0, capacity: 0, newFaces: 0, returning: 0, revenueCents: 0 },
+  );
+  const nextMonth = (() => {
+    const [y, m] = data.month.split("-").map(Number) as [number, number];
+    return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+  })();
 
   return (
     <div className="space-y-10 print:space-y-6">
@@ -171,87 +208,166 @@ export function BoardView({
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">Board</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">Cijfers</p>
           <h1 className="mt-1 font-serif text-4xl capitalize text-burgundy">{monthName(data.month)}</h1>
         </div>
         <div className="no-print flex flex-wrap items-center gap-2">
-          <div className="flex overflow-hidden rounded-full border border-border-subtle bg-cream text-sm">
-            {BOARD_PERIODS.map((days) => (
-              <Link
-                key={days}
-                href={periodHref(days)}
-                className={`px-3 py-1.5 ${days === data.period.days ? "bg-burgundy text-cream" : "text-wine hover:bg-beige"}`}
-              >
-                {periodName(days)}
-              </Link>
-            ))}
-          </div>
           <Link href={monthHref(data.previousMonth)} className="rounded-full border border-border-subtle bg-cream px-3 py-1.5 text-sm text-wine hover:border-burgundy/30">
             ← {monthName(data.previousMonth, false)}
           </Link>
           {!data.isCurrentMonth ? (
-            <Link href={monthHref("")} className="rounded-full border border-border-subtle bg-cream px-3 py-1.5 text-sm text-wine hover:border-burgundy/30">
-              Deze maand
-            </Link>
+            <>
+              <Link href={monthHref(nextMonth)} className="rounded-full border border-border-subtle bg-cream px-3 py-1.5 text-sm text-wine hover:border-burgundy/30">
+                {monthName(nextMonth, false)} →
+              </Link>
+              <Link href={monthHref("")} className="rounded-full border border-border-subtle bg-cream px-3 py-1.5 text-sm text-wine hover:border-burgundy/30">
+                Deze maand
+              </Link>
+            </>
           ) : null}
           <SnapshotButton />
         </div>
       </header>
 
-      <Question n={1} title="Groeien we?">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label={`Omzet ${monthName(data.month, false)}`} value={euro(k.revenueCents.value)}>
-            <p className="text-xs text-wine/70">
-              Tickets {euro(k.ticketRevenueCents.value)} · Leden {euro(k.membershipRevenueCents.value)}
-            </p>
-            {k.targetCents !== null ? (
-              <>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-wine/10">
-                  <div
-                    className={`h-full rounded-full ${(k.revenueCents.value ?? 0) >= k.targetCents ? "bg-emerald-600" : "bg-burgundy"}`}
-                    style={{ width: `${Math.min(100, ((k.revenueCents.value ?? 0) / k.targetCents) * 100)}%` }}
-                  />
-                </div>
-                <p className="text-xs text-wine/55">Doel {euro(k.targetCents)}</p>
-              </>
-            ) : null}
-            <Delta kpi={k.revenueCents} good="up" format="money" />
-          </Stat>
-          <Stat label={`Plekken geboekt, ${periodLabel}`} value={String(data.period.seats.value ?? 0)}>
-            <p className="text-xs text-wine/70">{euro(data.period.revenueCents.value)}</p>
-            <Delta kpi={data.period.seats} good="up" format="count" label={`vs ${periodLabel} ervoor`} />
-          </Stat>
-          <Stat label={`Plekken ${monthName(data.month, false)}`} value={String(k.seats.value ?? 0)}>
-            {k.projectedSeats !== null ? <p className="text-xs text-wine/70">Verwacht {k.projectedSeats}</p> : null}
-            <Delta kpi={k.seats} good="up" format="count" />
-          </Stat>
-          <Stat label="Leden" value={String(data.members.paying)}>
-            <p className="text-xs text-wine/70">
-              {data.members.complimentary} gratis · +{k.members.new} · −{k.members.churned} · MRR {euro(k.mrrCents.value)}
-            </p>
-          </Stat>
-        </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Stat label={`Plekken ${thisMonth}`} value={String(k.seats.value ?? 0)}>
+          {k.projectedSeats !== null ? <p className="text-xs text-wine/70">Verwacht {k.projectedSeats}</p> : null}
+          <Delta kpi={k.seats} good="up" format="count" />
+        </Stat>
+        <Stat label="Nieuwe gezichten" value={String(k.newFaces.value ?? 0)}>
+          <p className="text-xs text-wine/70">Voor het eerst bij MyTable</p>
+          <Delta kpi={k.newFaces} good="up" format="count" />
+        </Stat>
+        <Stat label="Terugkerend" value={pct(k.returningShare.value)}>
+          <p className="text-xs text-wine/70">
+            {returningNow?.returningGuests ?? 0} van {(returningNow?.returningGuests ?? 0) + (returningNow?.newGuests ?? 0)} gasten
+          </p>
+          <Delta kpi={k.returningShare} good="up" format="pct" />
+        </Stat>
+        <Stat label={`Omzet ${thisMonth}`} value={euro(k.revenueCents.value)}>
+          <p className="text-xs text-wine/70">
+            Tickets {euro(k.ticketRevenueCents.value)} · Leden {euro(k.membershipRevenueCents.value)}
+          </p>
+          {k.targetCents !== null ? (
+            <>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-wine/10">
+                <div
+                  className={`h-full rounded-full ${(k.revenueCents.value ?? 0) >= k.targetCents ? "bg-emerald-600" : "bg-burgundy"}`}
+                  style={{ width: `${Math.min(100, ((k.revenueCents.value ?? 0) / k.targetCents) * 100)}%` }}
+                />
+              </div>
+              <p className="text-xs text-wine/55">Doel {euro(k.targetCents)}</p>
+            </>
+          ) : null}
+          <Delta kpi={k.revenueCents} good="up" format="money" />
+        </Stat>
+        <Stat label="Vulgraad" value={pct(k.fillRate.value)}>
+          <p className="text-xs text-wine/70">Zondagen die al geweest zijn</p>
+          <Delta kpi={k.fillRate} good="up" format="pct" />
+        </Stat>
+      </div>
 
+      <Section title={`Per stad · ${thisMonth}`}>
+        <div className={`${card} overflow-x-auto`}>
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead>
+              <tr className={headRow}>
+                <th className={th}>Stad</th>
+                <th className={`${th} text-right`}>Zondagen</th>
+                <th className={`${th} text-right`}>Plekken</th>
+                <th className={`${th} text-right`}>Vol</th>
+                <th className={`${th} text-right`}>Nieuwe gezichten</th>
+                <th className={`${th} text-right`}>Terug</th>
+                <th className={`${th} text-right`}>Omzet</th>
+                <th className={`${th} text-right`}>Op de lijst</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-subtle">
+              {data.cityMonth.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-4 text-wine/55">
+                    –
+                  </td>
+                </tr>
+              ) : (
+                data.cityMonth.map((c) => (
+                  <tr key={c.city}>
+                    <td className="px-4 py-2.5 font-medium text-wine">{c.city}</td>
+                    <td className={td}>{c.sundays}</td>
+                    <td className={td}>
+                      {c.seats}
+                      <span className="text-wine/45">/{c.capacity}</span>
+                    </td>
+                    <td className={td}>{pct(c.capacity > 0 ? c.seats / c.capacity : null)}</td>
+                    <td className={td}>{c.newFaces}</td>
+                    <td className={td}>{c.returning}</td>
+                    <td className={td}>{euro(c.revenueCents)}</td>
+                    <td className={`${td} text-wine/70`}>{c.waitlist}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {data.cityMonth.length > 1 ? (
+              <tfoot>
+                <tr className="border-t border-border-subtle font-semibold text-wine">
+                  <td className="px-4 py-2.5">Totaal</td>
+                  <td className={td}>{cityTotal.sundays}</td>
+                  <td className={td}>
+                    {cityTotal.seats}
+                    <span className="font-normal text-wine/45">/{cityTotal.capacity}</span>
+                  </td>
+                  <td className={td}>{pct(cityTotal.capacity > 0 ? cityTotal.seats / cityTotal.capacity : null)}</td>
+                  <td className={td}>{cityTotal.newFaces}</td>
+                  <td className={td}>{cityTotal.returning}</td>
+                  <td className={td}>{euro(cityTotal.revenueCents)}</td>
+                  <td className={td} />
+                </tr>
+              </tfoot>
+            ) : null}
+          </table>
+        </div>
+      </Section>
+
+      <Section title="Groei per maand">
         <div className="grid gap-3 lg:grid-cols-2">
-          <Panel title="Plekken geboekt per week">
-            <div className="flex h-40 items-end gap-1.5">
-              {data.weeks.map((w, i) => (
-                <div key={w.week} className="flex h-full flex-1 flex-col justify-end" title={`Week van ${dayShort(w.week)}: ${w.seats} plekken, ${euro(w.revenueCents)}`}>
-                  <span className="mb-1 text-center text-[11px] tabular-nums text-wine/70">{w.seats > 0 ? w.seats : ""}</span>
+          <Panel title="Gasten per maand">
+            <div className="flex h-40 items-end gap-2">
+              {data.months.map((m) => {
+                const total = m.newGuests + m.returningGuests;
+                return (
                   <div
-                    className={`rounded-t ${i === data.weeks.length - 1 ? "border border-dashed border-burgundy/50 bg-burgundy/15" : "bg-burgundy"}`}
-                    style={{ height: `${(w.seats / maxWeekSeats) * 85}%`, minHeight: w.seats > 0 ? 2 : 0 }}
-                  />
-                </div>
-              ))}
+                    key={m.month}
+                    className="flex h-full flex-1 flex-col justify-end"
+                    title={`${monthName(m.month)}: ${m.newGuests} nieuw, ${m.returningGuests} terug`}
+                  >
+                    <span className="mb-1 text-center text-[11px] tabular-nums text-wine/70">{total > 0 ? total : ""}</span>
+                    <div className="flex flex-col justify-end gap-0.5" style={{ height: `${(total / maxGuests) * 85}%`, minHeight: total > 0 ? 2 : 0 }}>
+                      {m.returningGuests > 0 ? (
+                        <div className="rounded-t bg-amber-500" style={{ height: `${(m.returningGuests / total) * 100}%`, minHeight: 2 }} />
+                      ) : null}
+                      <div
+                        className={`${m.returningGuests > 0 ? "" : "rounded-t"} ${m.future ? "border border-dashed border-burgundy/50 bg-burgundy/15" : "bg-burgundy"}`}
+                        style={{ height: `${total > 0 ? (m.newGuests / total) * 100 : 0}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            <div className="mt-2 flex gap-1.5 text-center text-[11px] text-wine/50">
-              {data.weeks.map((w) => (
-                <span key={w.week} className="flex-1 truncate">
-                  {dayShort(w.week)}
+            <div className="mt-2 flex gap-2 text-center text-[11px] text-wine/50">
+              {data.months.map((m) => (
+                <span key={m.month} className={`flex-1 ${m.month === data.month ? "font-semibold text-wine" : ""}`}>
+                  {monthShort(m.month)}
                 </span>
               ))}
             </div>
+            <Legend
+              items={[
+                { swatch: "h-2.5 w-2.5 rounded-sm bg-burgundy", label: "Nieuw" },
+                { swatch: "h-2.5 w-2.5 rounded-sm bg-amber-500", label: "Terug" },
+                { swatch: "h-2.5 w-2.5 rounded-sm border border-dashed border-burgundy/50 bg-burgundy/15", label: "Al geboekt" },
+              ]}
+            />
           </Panel>
 
           <Panel title="Omzet per maand">
@@ -285,52 +401,175 @@ export function BoardView({
                 </span>
               ))}
             </div>
-            <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-wine/55">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm bg-burgundy" /> Tickets
-              </span>
-              {hasMembershipRevenue ? (
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" /> Leden
-                </span>
-              ) : null}
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-burgundy/50 bg-burgundy/15" /> Al verkocht
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-4 border-t-2 border-dashed border-wine/40" /> Doel
-              </span>
-            </p>
+            <Legend
+              items={[
+                { swatch: "h-2.5 w-2.5 rounded-sm bg-burgundy", label: "Tickets" },
+                ...(hasMembershipRevenue ? [{ swatch: "h-2.5 w-2.5 rounded-sm bg-amber-500", label: "Leden" }] : []),
+                { swatch: "h-2.5 w-2.5 rounded-sm border border-dashed border-burgundy/50 bg-burgundy/15", label: "Al verkocht" },
+                { swatch: "w-4 border-t-2 border-dashed border-wine/40", label: "Doel" },
+              ]}
+            />
           </Panel>
         </div>
-      </Question>
+      </Section>
 
-      <Question n={2} title="Waar komen gasten vandaan, en wat kost dat?">
+      <Section title="Komen ze terug?">
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <Stat label="Boekt binnen 60 dagen opnieuw" value={pct(k.comeBack60.rate)}>
+            <p className="text-xs text-wine/70">
+              {k.comeBack60.back} van {k.comeBack60.base} gasten met hun eerste zondag 60+ dagen geleden
+            </p>
+            <p className="text-xs text-wine/55">{r.winBackTotal} zonder nieuwe boeking, met een open zondag in hun stad</p>
+          </Stat>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Panel title="Per stad, ooit terug">
+              <RateRows rows={r.cities.map((c) => ({ label: c.city, rate: c.guests > 0 ? c.back / c.guests : null, detail: `${c.back}/${c.guests}` }))} />
+            </Panel>
+            <Panel title="Per maand van de eerste zondag">
+              <RateRows rows={newest.map((c) => ({ label: monthName(c.month, false), rate: c.guests > 0 ? c.backEver / c.guests : null, detail: `${c.backEver}/${c.guests}` }))} />
+            </Panel>
+          </div>
+        </div>
+
+        <div className={`${card} overflow-x-auto`}>
+          <table className="w-full min-w-[520px] text-left text-sm">
+            <thead>
+              <tr className={headRow}>
+                <th className={th}>Eerste zondag</th>
+                <th className={`${th} text-right`}>Gasten</th>
+                <th className={`${th} text-right`}>Binnen 30 dagen</th>
+                <th className={`${th} text-right`}>60 dagen</th>
+                <th className={`${th} text-right`}>90 dagen</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-subtle">
+              {newest.map((c) => (
+                <tr key={c.month}>
+                  <td className="px-4 py-2.5 capitalize text-wine">{monthName(c.month)}</td>
+                  <td className={td}>{c.guests}</td>
+                  {([
+                    [c.back30, 30],
+                    [c.back60, 60],
+                    [c.back90, 90],
+                  ] as const).map(([n, days]) => (
+                    <td key={days} className={td}>
+                      {c.matured >= days ? `${Math.round((n / Math.max(1, c.guests)) * 100)}%` : <span className="text-wine/30">–</span>}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {r.winBack.length > 0 ? (
+          <details className={`${card} no-print`}>
+            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-wine">Nog niet terug · {r.winBackTotal}</summary>
+            <div className="overflow-x-auto border-t border-border-subtle">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead>
+                  <tr className={headRow}>
+                    <th className={th}>Gast</th>
+                    <th className={th}>Stad</th>
+                    <th className={th}>Was er op</th>
+                    <th className={th}>Open zondag</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {r.winBack.map((g) => (
+                    <tr key={g.email}>
+                      <td className="px-4 py-2 text-wine">
+                        {g.name || "–"} <span className="text-wine/45">{g.email}</span>
+                      </td>
+                      <td className="px-4 py-2">{g.city}</td>
+                      <td className="px-4 py-2 tabular-nums text-wine/75">{dateShort(g.lastAt)}</td>
+                      <td className="px-4 py-2 tabular-nums text-wine/75">{dateShort(g.nextAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ) : null}
+      </Section>
+
+      <Section title="Club members">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Stat label="Betalend" value={String(data.members.paying)} />
+          <Stat label="Gratis" value={String(data.members.complimentary)} />
+          <Stat label={`Nieuw in ${thisMonth}`} value={String(k.members.new)} />
+          <Stat label={`Opgezegd in ${thisMonth}`} value={String(k.members.churned)} tone={k.members.churned > 0 ? "bad" : undefined} />
+          <Stat label="MRR" value={euro(k.mrrCents.value)}>
+            <Delta kpi={k.mrrCents} good="up" format="money" />
+          </Stat>
+        </div>
+      </Section>
+
+      <Section
+        title="Hoe was het?"
+        aside={
+          <Link href={feedbackHref} className="no-print text-sm text-burgundy hover:underline">
+            Alle feedback →
+          </Link>
+        }
+      >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat label="Gezelschap NPS, 90 dagen" value={feedback?.nps === null || !feedback ? "–" : `${feedback.nps > 0 ? "+" : ""}${feedback.nps}`} />
+          <Stat label="Bar" value={feedback?.stars ? `${feedback.stars.toFixed(1).replace(".", ",")} ★` : "–"} />
+          <Stat label="Klik" value={feedback && feedback.answered > 0 ? pct(feedback.picked / feedback.answered) : "–"}>
+            {feedback ? <p className="text-xs text-wine/70">{feedback.mutual} wederzijds</p> : null}
+          </Stat>
+          <Stat label="Respons" value={feedback && feedback.mailed > 0 ? pct(feedback.answered / feedback.mailed) : "–"}>
+            {feedback ? (
+              <p className="text-xs text-wine/70">
+                {feedback.answered} van {feedback.mailed}
+              </p>
+            ) : null}
+          </Stat>
+        </div>
+      </Section>
+
+      <Section
+        title="Waar komen ze vandaan?"
+        aside={
+          <div className="no-print flex overflow-hidden rounded-full border border-border-subtle bg-cream text-sm">
+            {BOARD_PERIODS.map((days) => (
+              <Link
+                key={days}
+                href={periodHref(days)}
+                className={`px-3 py-1.5 ${days === data.period.days ? "bg-burgundy text-cream" : "text-wine hover:bg-beige"}`}
+              >
+                {periodName(days)}
+              </Link>
+            ))}
+          </div>
+        }
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat label={`Plekken geboekt, ${periodLabel}`} value={String(data.period.seats.value ?? 0)}>
+            <p className="text-xs text-wine/70">{euro(data.period.revenueCents.value)}</p>
+            <Delta kpi={data.period.seats} good="up" format="count" label={`vs ${periodLabel} ervoor`} />
+          </Stat>
           <Stat
             label={`Advertentiekosten per plek, ${periodLabel}`}
             value={euro(data.period.costPerSeatCents, 2)}
             tone={data.period.costPerSeatCents !== null && data.period.costPerSeatCents > data.unit.avgPriceCents ? "bad" : undefined}
           >
             <p className="text-xs text-wine/70">
-              Uitgegeven {euro(data.period.spendCents)} · plek {euro(data.unit.avgPriceCents, 2)}
+              Uitgegeven {euro(data.period.spendCents)} · ROAS {k.roas.value === null ? "–" : `${k.roas.value.toFixed(2)}×`}
             </p>
-          </Stat>
-          <Stat
-            label={`Per plek, ${monthName(data.month, false)}`}
-            value={euro(k.costPerTicketCents.value, 2)}
-            tone={contribution !== null && contribution < 0 ? "bad" : undefined}
-          >
-            <p className="text-xs text-wine/70">Over {euro(contribution, 2)}</p>
-            {data.hasAdSpend ? <Delta kpi={k.costPerTicketCents} good="down" format="euro" /> : null}
-          </Stat>
-          <Stat label="ROAS" value={k.roas.value === null ? "–" : `${k.roas.value.toFixed(2)}×`}>
-            {data.hasAdSpend ? <Delta kpi={k.roas} good="up" format="x" /> : null}
+            {contribution !== null ? <p className="text-xs text-wine/55">Over per plek {euro(contribution, 2)}</p> : null}
           </Stat>
           <Stat label="Waarde per gast" value={euro(data.unit.ltvCents, 2)}>
             <p className="text-xs text-wine/70">
               Kosten per nieuwe gast {euro(data.unit.cacCents, 2)} · {data.unit.ticketsPerGuest.toFixed(2)} plekken per gast
             </p>
+          </Stat>
+          <Stat label="Wachtlijst" value={k.waitlistTotal.toLocaleString("nl-NL")}>
+            <p className="text-xs text-wine/70">+{k.waitlistNew.value ?? 0} in {thisMonth}</p>
+            <Link href={waitlistHref} className="no-print text-xs text-burgundy hover:underline">
+              Details →
+            </Link>
           </Stat>
         </div>
 
@@ -395,11 +634,11 @@ export function BoardView({
                   data.channels.map((c) => (
                     <tr key={c.channel}>
                       <td className="px-4 py-2.5 text-wine">{c.channel}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{c.seats}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{euro(c.revenueCents)}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-wine/70">{c.spendCents === null ? "–" : euro(c.spendCents)}</td>
+                      <td className={td}>{c.seats}</td>
+                      <td className={td}>{euro(c.revenueCents)}</td>
+                      <td className={`${td} text-wine/70`}>{c.spendCents === null ? "–" : euro(c.spendCents)}</td>
                       <td
-                        className={`px-4 py-2.5 text-right tabular-nums ${
+                        className={`${td} ${
                           c.spendCents !== null && c.seats > 0 && c.spendCents / c.seats > data.unit.avgPriceCents ? "font-semibold text-red-700" : "text-wine"
                         }`}
                       >
@@ -437,100 +676,17 @@ export function BoardView({
               <p className="text-sm text-wine/60">–</p>
             )}
             <p className="mt-4 border-t border-border-subtle pt-3 text-sm text-wine/70">
-              Wachtlijst: {data.funnel.waitlistNew} nieuw, {data.funnel.waitlistBooked} geboekt (
-              {data.funnel.waitlistNew > 0 ? Math.round((data.funnel.waitlistBooked / data.funnel.waitlistNew) * 100) : 0}%) · {k.waitlistTotal.toLocaleString("nl-NL")} op de lijst
+              Wachtlijst, 30 dagen: {data.funnel.waitlistNew} nieuw, {data.funnel.waitlistBooked} geboekt (
+              {data.funnel.waitlistNew > 0 ? Math.round((data.funnel.waitlistBooked / data.funnel.waitlistNew) * 100) : 0}%)
             </p>
           </Panel>
         </div>
-      </Question>
+      </Section>
 
-      <Question n={3} title="Komen ze terug?">
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          <Stat label="Boekt na de eerste zondag opnieuw" value={pct(comeBack)}>
-            <p className="text-xs text-wine/70">
-              {r.cameBack} van {r.attended} gasten die aan tafel zaten
-            </p>
-            <p className="text-xs text-wine/55">{r.winBackTotal} zonder nieuwe boeking, met een open zondag in hun stad</p>
-          </Stat>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Panel title="Per stad">
-              <RateRows rows={r.cities.map((c) => ({ label: c.city, rate: c.guests > 0 ? c.back / c.guests : null, detail: `${c.back}/${c.guests}` }))} />
-            </Panel>
-            <Panel title="Per maand van de eerste zondag">
-              <RateRows rows={newest.map((c) => ({ label: monthName(c.month, false), rate: c.guests > 0 ? c.backEver / c.guests : null, detail: `${c.backEver}/${c.guests}` }))} />
-            </Panel>
-          </div>
-        </div>
-
-        <div className={`${card} overflow-x-auto`}>
-          <table className="w-full min-w-[520px] text-left text-sm">
-            <thead>
-              <tr className={headRow}>
-                <th className={th}>Eerste zondag</th>
-                <th className={`${th} text-right`}>Gasten</th>
-                <th className={`${th} text-right`}>Binnen 30 dagen</th>
-                <th className={`${th} text-right`}>60 dagen</th>
-                <th className={`${th} text-right`}>90 dagen</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {newest.map((c) => (
-                <tr key={c.month}>
-                  <td className="px-4 py-2.5 capitalize text-wine">{monthName(c.month)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{c.guests}</td>
-                  {([
-                    [c.back30, 30],
-                    [c.back60, 60],
-                    [c.back90, 90],
-                  ] as const).map(([n, days]) => (
-                    <td key={days} className="px-4 py-2.5 text-right tabular-nums">
-                      {c.matured >= days ? `${Math.round((n / Math.max(1, c.guests)) * 100)}%` : <span className="text-wine/30">–</span>}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {r.winBack.length > 0 ? (
-          <details className={`${card} no-print`}>
-            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-wine">Nog niet terug · {r.winBackTotal}</summary>
-            <div className="overflow-x-auto border-t border-border-subtle">
-              <table className="w-full min-w-[560px] text-left text-sm">
-                <thead>
-                  <tr className={headRow}>
-                    <th className={th}>Gast</th>
-                    <th className={th}>Stad</th>
-                    <th className={th}>Was er op</th>
-                    <th className={th}>Open zondag</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle">
-                  {r.winBack.map((g) => (
-                    <tr key={g.email}>
-                      <td className="px-4 py-2 text-wine">
-                        {g.name || "–"} <span className="text-wine/45">{g.email}</span>
-                      </td>
-                      <td className="px-4 py-2">{g.city}</td>
-                      <td className="px-4 py-2 tabular-nums text-wine/75">{dateShort(g.lastAt)}</td>
-                      <td className="px-4 py-2 tabular-nums text-wine/75">{dateShort(g.nextAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        ) : null}
-      </Question>
-
-      <Question n={4} title="Lopen de zondagen vol?">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Stat label={`Vulgraad ${monthName(data.month, false)}`} value={pct(k.fillRate.value)}>
-            <Delta kpi={k.fillRate} good="up" format="pct" />
-          </Stat>
-          <Stat label="Niet gekomen" value={pct(k.noShowRate.value)} />
-          <Stat label="Vragen ingevuld" value={pct(k.answeredRate.value)}>
+      <Section title="Komende zondagen">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Stat label={`Niet gekomen, ${thisMonth}`} value={pct(k.noShowRate.value)} />
+          <Stat label={`Vragen ingevuld, ${thisMonth}`} value={pct(k.answeredRate.value)}>
             <Delta kpi={k.answeredRate} good="up" format="pct" />
           </Stat>
         </div>
@@ -539,7 +695,7 @@ export function BoardView({
           <table className="w-full min-w-[620px] text-left text-sm">
             <thead>
               <tr className={headRow}>
-                <th className={th}>Komende zondag</th>
+                <th className={th}>Zondag</th>
                 <th className={th}>Stad</th>
                 <th className={`${th} w-1/3`}>Verkocht</th>
                 <th className={`${th} text-right`}>Open</th>
@@ -577,9 +733,9 @@ export function BoardView({
                           </span>
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{open}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{u.daysLeft}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{open === 0 ? "vol" : (open / Math.max(1, u.daysLeft)).toFixed(1).replace(".", ",")}</td>
+                      <td className={td}>{open}</td>
+                      <td className={td}>{u.daysLeft}</td>
+                      <td className={td}>{open === 0 ? "vol" : (open / Math.max(1, u.daysLeft)).toFixed(1).replace(".", ",")}</td>
                     </tr>
                   );
                 })
@@ -587,43 +743,16 @@ export function BoardView({
             </tbody>
           </table>
         </div>
+      </Section>
 
-        <div className={`${card} overflow-x-auto`}>
-          <table className="w-full min-w-[620px] text-left text-sm">
-            <thead>
-              <tr className={headRow}>
-                <th className={th}>Stad, alles tot nu</th>
-                <th className={`${th} text-right`}>Geweest</th>
-                <th className={`${th} text-right`}>Plekken</th>
-                <th className={`${th} text-right`}>Vulgraad</th>
-                <th className={`${th} text-right`}>Omzet</th>
-                <th className={`${th} text-right`}>Op de lijst</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {data.cities.map((c) => (
-                <tr key={c.city}>
-                  <td className="px-4 py-2.5 font-medium text-wine">{c.city}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{c.held}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{c.seats}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{pct(c.fill)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{euro(c.revenueCents)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{c.waitlist}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Question>
-
-      <Question n={5} title="Wie is onze gast?">
+      <Section title="Wie is onze gast?">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <ShareBar title="Leeftijd" shares={data.guests.age} />
           <ShareBar title="Komt" shares={data.guests.company} />
           <ShareBar title="Taal aan tafel" shares={data.guests.language} />
           <ShareBar title="Nieuw of terug" shares={data.guests.newVsReturning} />
         </div>
-      </Question>
+      </Section>
     </div>
   );
 }

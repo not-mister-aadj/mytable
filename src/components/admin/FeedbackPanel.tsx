@@ -6,6 +6,8 @@ import { useTransition } from "react";
 import { setFeedbackUsedAction } from "@/app/admin/(dashboard)/events/[id]/guests/feedback-actions";
 import { markBookingNoShowAction } from "@/app/admin/(dashboard)/events/actions";
 import { DISLIKED_LABELS, LIKED_LABELS, type DislikedReason, type LikedReason } from "@/lib/feedback-reasons";
+import { GuestAvatar } from "@/components/admin/GuestAvatar";
+import { sundayNumberLabel } from "@/lib/admin/sunday-number-label";
 
 export type MissingGuest = { bookingId: string; name: string; by: string[]; noShow: boolean };
 
@@ -27,6 +29,8 @@ export type FeedbackRow = {
   improve: string | null;
   quoteConsent: boolean;
   photoUrl: string | null;
+  /** The how-manieth Sunday this was for them. */
+  sundayNumber: number | null;
   contactOk: boolean;
   email: string;
   wantToSee: string[];
@@ -226,14 +230,12 @@ export function FeedbackPanel({
           <li key={r.id} className="rounded-xl border border-border-subtle bg-beige/60 p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                {r.photoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={r.photoUrl} alt="" className="h-12 w-12 rounded-full object-cover ring-1 ring-wine/10" />
-                ) : null}
+                <GuestAvatar name={r.name} photoUrl={r.photoUrl} size={48} />
                 <div>
                   <p className="font-semibold text-wine">
                     {r.name}
                     {r.group !== null ? <span className="font-normal text-wine/50"> · groep {r.group}</span> : null}
+                    {sundayNumberLabel(r.sundayNumber) ? <span className="font-normal text-wine/50"> · {sundayNumberLabel(r.sundayNumber)}</span> : null}
                   </p>
                   <p className="text-sm">
                     <MoodChip mood={r.mood} />

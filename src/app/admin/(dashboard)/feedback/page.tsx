@@ -2,6 +2,8 @@ import Link from "next/link";
 import { isDbConfigured } from "@/db/index";
 import { adminPath } from "@/lib/admin-url";
 import { requireAdmin } from "@/lib/admin-auth";
+import { GuestAvatar } from "@/components/admin/GuestAvatar";
+import { sundayNumberLabel } from "@/lib/admin/sunday-number-label";
 import { avgStars, loadFeedbackOverview, nps, type FeedbackListRow, type FeedbackPeriod, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
 
 type Props = { searchParams: Promise<{ periode?: string; stad?: string }> };
@@ -197,14 +199,20 @@ function AnswerRow({ r }: { r: FeedbackListRow }) {
         </p>
       </td>
       <td className="px-4 py-3">
-        {r.customerId ? (
-          <Link href={adminPath(`/customers/${r.customerId}`)} className="font-medium text-wine hover:text-burgundy hover:underline">
-            {r.name}
-          </Link>
-        ) : (
-          <span className="font-medium text-wine">{r.name}</span>
-        )}
-        {r.reported ? <p className="mt-0.5 text-xs font-semibold text-red-800">Melding</p> : null}
+        <div className="flex items-start gap-2.5">
+          <GuestAvatar name={r.name} photoUrl={r.photoUrl} />
+          <div className="min-w-0">
+            {r.customerId ? (
+              <Link href={adminPath(`/customers/${r.customerId}`)} className="font-medium text-wine hover:text-burgundy hover:underline">
+                {r.name}
+              </Link>
+            ) : (
+              <span className="font-medium text-wine">{r.name}</span>
+            )}
+            {sundayNumberLabel(r.sundayNumber) ? <p className="text-xs text-wine/50">{sundayNumberLabel(r.sundayNumber)}</p> : null}
+            {r.reported ? <p className="mt-0.5 text-xs font-semibold text-red-800">Melding</p> : null}
+          </div>
+        </div>
       </td>
       <td className="px-4 py-3 whitespace-nowrap text-wine/70">
         {r.filledAt

@@ -2,6 +2,7 @@ import type { Locale } from "@/i18n/config";
 import { blogGuidePosts } from "./blog-guides";
 import type { BlogCategoryId, BlogBlock, BlogPost } from "./blog-types";
 import { blogImages } from "./images";
+import { isRetiredBlogPost } from "@/lib/seo/retired";
 
 export type { BlogCategoryId, BlogBlock, BlogPost } from "./blog-types";
 
@@ -745,8 +746,9 @@ export function getBlogPost(slug: string): BlogPost | undefined {
   return blogPosts.find((post) => post.slug === slug);
 }
 
+/** Live posts, newest first; retired ones redirect (src/lib/seo/retired.ts). */
 export function getBlogPostsSorted(): BlogPost[] {
-  return [...blogPosts].sort(
+  return blogPosts.filter((post) => !isRetiredBlogPost(post.slug)).sort(
     (a, b) =>
       new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
   );

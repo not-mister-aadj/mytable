@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
+import { retiredRedirects } from "./src/lib/seo/retired";
 
 const nextConfig: NextConfig = {
   images: {
@@ -100,6 +101,8 @@ const nextConfig: NextConfig = {
         destination: "/:locale/sunday-social/:path*",
         permanent: true,
       },
+      // Old products and blog posts that no longer fit (src/lib/seo/retired.ts).
+      ...retiredRedirects(),
     ];
   },
 };

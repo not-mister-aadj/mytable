@@ -49,6 +49,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: seo.description,
     slug: category,
     image: blogImages.socialIdeas,
+    // Thin list pages: the posts themselves are what should rank.
+    noIndex: true,
   });
 }
 

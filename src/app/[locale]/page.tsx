@@ -26,7 +26,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return buildPageMetadata({
     locale: locale as Locale,
     kind: "home",
-    title: `${labels.brand} · ${labels.belief}`,
+    // What people search for, then the brand. The H1 keeps the brand line.
+    title: locale === "en" ? "Meet new people over wine · MyTable" : "Nieuwe mensen ontmoeten bij een glas wijn · MyTable",
     description: labels.line,
     image: "/girls-only/hero-poster.jpg",
   });

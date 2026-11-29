@@ -13,6 +13,7 @@ import { GuestHistoryProvider } from "@/components/admin/GuestHistoryChips";
 import { guestHistories, loadTableHistory } from "@/lib/admin/table-history";
 import { notesForEvent } from "@/lib/admin/venue-notes";
 import { bookingFeedback, bookings, customers, eventGroups, eventVenues, events, feedbackReports, venues } from "@/db/schema";
+import { sundayNumberSql } from "@/lib/admin/sunday-number";
 import { getDb } from "@/db/index";
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminPath, getSiteUrl, resolveHostname } from "@/lib/admin-url";
@@ -329,9 +330,17 @@ async function FeedbackTab({ eventId }: { eventId: string }) {
   const db = getDb();
   const [rows, guests, venue, reports] = await Promise.all([
     db
-      .select({ f: bookingFeedback, name: bookings.customerName, email: bookings.email, group: eventGroups.number, profilePhoto: customers.photoUrl })
+      .select({
+        f: bookingFeedback,
+        name: bookings.customerName,
+        email: bookings.email,
+        group: eventGroups.number,
+        profilePhoto: customers.photoUrl,
+        sundayNumber: sundayNumberSql(bookings.email, events.startsAt),
+      })
       .from(bookingFeedback)
       .innerJoin(bookings, eq(bookings.id, bookingFeedback.bookingId))
+      .innerJoin(events, eq(events.id, bookings.eventId))
       .leftJoin(eventGroups, eq(eventGroups.id, bookings.groupId))
       .leftJoin(customers, sql`${customers.emailNormalized} = lower(trim(${bookings.email}))`)
       .where(eq(bookingFeedback.eventId, eventId)),
@@ -398,6 +407,7 @@ async function FeedbackTab({ eventId }: { eventId: string }) {
           improve: r.f.improve,
           quoteConsent: r.f.quoteConsent,
           photoUrl: r.profilePhoto ?? r.f.photoUrl,
+          sundayNumber: r.sundayNumber ?? null,
           contactOk: r.f.contactOk,
           email: r.email,
           wantToSee: (r.f.wantToSee ?? []).map((id) => nameOf.get(id) ?? "?"),

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db/index";
 import { JOUW_TAFEL_TYPE, SUNDAY_SOCIAL_TYPE } from "@/lib/event-concepts";
 import { DISLIKED_LABELS, LIKED_LABELS, type DislikedReason, type LikedReason } from "@/lib/feedback-reasons";
+import { sundayNumberSql } from "@/lib/admin/sunday-number";
 
 /** The Feedback page in admin: how we score, per city and per bar, and every answer. */
 
@@ -42,6 +43,10 @@ export type FeedbackListRow = {
   customerId: string | null;
   eventId: string;
   name: string;
+  /** Their profile photo, else the one from the feedback form. */
+  photoUrl: string | null;
+  /** The how-manieth Sunday this was for them. */
+  sundayNumber: number | null;
   startsAt: string;
   city: string;
   venue: string | null;
@@ -100,6 +105,8 @@ type VisitRow = {
   late_cancel: boolean;
   filled_started: Date | null;
   filled_done: Date | null;
+  photo_url: string | null;
+  sunday_number: number | null;
 };
 
 function emptyScore(): Score {
@@ -127,7 +134,9 @@ export async function loadFeedbackOverview(period: FeedbackPeriod, city: string 
       b.no_show_at is not null as no_show,
       b.cancelled_late_at is not null as late_cancel,
       f.created_at as filled_started,
-      f.completed_at as filled_done
+      f.completed_at as filled_done,
+      coalesce(c.photo_url, f.photo_url) as photo_url,
+      ${sundayNumberSql(sql`b.email`, sql`e.starts_at`)} as sunday_number
     from bookings b
     join events e on e.id = b.event_id
     left join customers c on c.email_normalized = lower(trim(b.email))
@@ -202,6 +211,8 @@ export async function loadFeedbackOverview(period: FeedbackPeriod, city: string 
         customerId: r.customer_id,
         eventId: r.event_id,
         name: r.name?.trim() || r.email,
+        photoUrl: r.photo_url,
+        sundayNumber: r.sunday_number,
         startsAt: new Date(r.starts_at).toISOString(),
         city: r.city,
         venue: r.venue,

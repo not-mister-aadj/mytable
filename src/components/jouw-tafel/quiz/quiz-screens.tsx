@@ -3,7 +3,8 @@
 import Image from "next/image";
 import { motion } from "framer-motion";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { Locale } from "@/i18n/config";
+import { jouwTafelLogInPath, type Locale } from "@/i18n/config";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { PhotoCropper } from "@/components/PhotoCropper";
 import { CheckIcon } from "@/components/jouw-tafel/icons";
 import {
@@ -118,6 +119,8 @@ type QuizScreenContextValue = {
   primaryActionRef: RefObject<(() => void) | null>;
   /** Their profile photo (the photo question and the avatar on top). */
   photoUrl?: string | null;
+  /** The account's address, shown on the welcome screen to switch accounts. */
+  accountEmail?: string | null;
   setPhotoUrl?: (url: string | null) => void;
   /** "sheet": a question inside the settings page's bottom sheet (compact
    * title, the button inside the sheet labelled `submitLabel`, no room
@@ -222,7 +225,7 @@ function WelcomeCollage() {
 }
 
 export function WelcomeScreen() {
-  const { copy, answers, accountFirstName, continueFrom } = useQuiz();
+  const { copy, answers, accountFirstName, accountEmail, locale, continueFrom } = useQuiz();
   usePrimaryAction(continueFrom);
   const name = answers.name?.trim() || accountFirstName || null;
   const rowIcons = [<TwoPeopleIcon key="a" className="h-[1.1rem] w-[1.1rem]" />, <SearchIcon key="b" className="h-[1.1rem] w-[1.1rem]" />, <CalendarSunIcon key="c" className="h-[1.1rem] w-[1.1rem]" />];
@@ -248,8 +251,46 @@ export function WelcomeScreen() {
           </WelcomeRow>
         ))}
       </ul>
+      {accountEmail ? <SwitchAccountLine email={accountEmail} locale={locale} /> : null}
       <NextBar label={copy.welkom.begin} onClick={continueFrom} />
     </div>
+  );
+}
+
+const SWITCH_COPY = {
+  nl: { as: "Ingelogd als", other: "Ander account gebruiken" },
+  en: { as: "Logged in as", other: "Use another account" },
+} as const;
+
+/** "Ingelogd als … · Ander account gebruiken": signs out here and opens log in. */
+function SwitchAccountLine({ email, locale }: { email: string; locale: Locale }) {
+  const t = SWITCH_COPY[locale === "en" ? "en" : "nl"];
+  const [busy, setBusy] = useState(false);
+  async function onSwitch() {
+    if (busy) return;
+    setBusy(true);
+    await createSupabaseBrowserClient()
+      .auth.signOut({ scope: "local" })
+      .catch(() => undefined);
+    for (const pair of document.cookie.split(";")) {
+      const name = pair.split("=")[0]!.trim();
+      if (/^sb-[a-z0-9]+-auth-token(\.\d+)?$/.test(name)) document.cookie = `${name}=; Max-Age=0; path=/`;
+    }
+    window.location.assign(jouwTafelLogInPath(locale));
+  }
+  return (
+    <p className="mt-5 text-center text-sm leading-relaxed text-wine/55">
+      {t.as} <span className="font-medium text-wine/75">{email}</span>
+      <br />
+      <button
+        type="button"
+        onClick={() => void onSwitch()}
+        disabled={busy}
+        className="font-semibold text-burgundy underline decoration-burgundy/30 underline-offset-4 hover:decoration-burgundy disabled:opacity-60"
+      >
+        {t.other}
+      </button>
+    </p>
   );
 }
 

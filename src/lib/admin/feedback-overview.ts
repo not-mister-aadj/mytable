@@ -3,6 +3,7 @@ import { getDb } from "@/db/index";
 import { JOUW_TAFEL_TYPE, SUNDAY_SOCIAL_TYPE } from "@/lib/event-concepts";
 import { DISLIKED_LABELS, LIKED_LABELS, type DislikedReason, type LikedReason } from "@/lib/feedback-reasons";
 import { sundayNumberSql } from "@/lib/admin/sunday-number";
+import { REAL_REPORT_SQL } from "@/lib/feedback-report-sql";
 
 /** The Feedback page in admin: how we score, per city and per bar, and every answer. */
 
@@ -130,7 +131,7 @@ export async function loadFeedbackOverview(period: FeedbackPeriod, city: string 
         from bookings nb join events ne on ne.id = nb.event_id
         where lower(nb.email) = lower(b.email) and nb.id <> b.id and nb.payment_status = 'paid' and nb.lifecycle_status = 'active' and ne.starts_at > e.starts_at
         order by ne.starts_at limit 1) as next,
-      (select count(*)::int from feedback_reports r where r.booking_id = b.id) as reports,
+      (select count(*)::int from feedback_reports r where r.booking_id = b.id and ${sql.raw(REAL_REPORT_SQL)}) as reports,
       b.no_show_at is not null as no_show,
       b.cancelled_late_at is not null as late_cancel,
       f.created_at as filled_started,

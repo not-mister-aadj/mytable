@@ -22,6 +22,8 @@ export async function saveFeedbackReport(bookingId: string, input: ReportInput):
   if (!page || !body) return false;
   const allowed = new Set(page.tablemates.map((m) => m.bookingId));
   const about = input.about.filter((id) => allowed.has(id));
+  // About someone or something, or it isn't a report.
+  if (about.length === 0 && !input.aboutVenue && !input.aboutOther) return false;
 
   const db = getDb();
   const [row] = await db

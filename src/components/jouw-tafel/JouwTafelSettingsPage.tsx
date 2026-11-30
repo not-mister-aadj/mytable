@@ -1,3 +1,4 @@
+import { loadVisitedBars } from "@/lib/jouw-tafel/visited-bars";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { NO_INDEX } from "@/components/jouw-tafel/JouwTafelPage";
@@ -64,7 +65,7 @@ export async function JouwTafelSettingsPage({
     await tryFulfillCheckoutSessionSafe(sessionId, { deferEmail: true, deferSideEffects: true });
   }
 
-  const [bookings, mailsOn, membershipRow, savedIntro, photoUrl, tafelvrienden] = await Promise.all([
+  const [bookings, mailsOn, membershipRow, savedIntro, photoUrl, tafelvrienden, visited] = await Promise.all([
     getMemberBookings(user.email).catch((error: unknown) => {
       console.error("[jouw-tafel settings] loading bookings failed:", error);
       return { upcoming: [], past: [] };
@@ -76,6 +77,10 @@ export async function JouwTafelSettingsPage({
     loadTafelvrienden(user.email, locale === "en" ? "en" : "nl").catch((error: unknown) => {
       console.error("[jouw-tafel settings] loading tafelvrienden failed:", error);
       return { recent: [], friends: [], reports: [] };
+    }),
+    loadVisitedBars(user.email, locale === "en" ? "en" : "nl").catch((error: unknown) => {
+      console.error("[jouw-tafel settings] loading visited bars failed:", error);
+      return [];
     }),
   ]);
   // One answer for wine and conversation: the seating answers fill the quiz's when it has none.
@@ -106,6 +111,7 @@ export async function JouwTafelSettingsPage({
       photoUrl={photoUrl}
       memberNotice={memberNotice}
       initialTab={initialTab}
+      visited={visited}
       tafelvrienden={tafelvrienden}
     />
   );

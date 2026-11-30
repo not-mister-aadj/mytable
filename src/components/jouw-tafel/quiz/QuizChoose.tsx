@@ -1,5 +1,7 @@
 "use client";
 
+import { memberTabHref } from "@/components/jouw-tafel/MemberTabBar";
+import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -782,13 +784,17 @@ export function QuizChoose({
     );
   }
 
+  const nextBooked = events
+    .filter((e) => booked[e.id] && new Date(e.startsAt).getTime() > now)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
   return (
-    <div className="pb-16">
+    <div className="pb-28">
       <div className="pt-1">
         {/* The title is in the bar on top; here only for screen readers. */}
         <h1 tabIndex={-1} className="sr-only">
           {k.title}
         </h1>
+        {nextBooked ? <NextSundayBar event={nextBooked} locale={locale} /> : null}
         {onlyOthers ? (
           <p className="mt-6 flex items-start gap-3 rounded-2xl border border-wine/[0.08] bg-white px-4 py-3.5 text-[0.95rem] leading-snug text-wine/80 shadow-[0_1px_2px_rgba(43,13,18,0.04),0_6px_18px_rgba(43,13,18,0.04)]">
             <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold">
@@ -982,5 +988,27 @@ function InfoSheet({
         ))}
       </ul>
     </BottomSheet>
+  );
+}
+
+/** "Je volgende zondag": their next booked Sunday, on top of the list. */
+function NextSundayBar({ event, locale }: { event: QuizEvent; locale: Locale }) {
+  const en = locale === "en";
+  const day = new Intl.DateTimeFormat(en ? "en-GB" : "nl-NL", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }).format(
+    new Date(event.startsAt),
+  );
+  return (
+    <Link
+      href={memberTabHref("tafels", locale)}
+      className="mb-5 mt-4 flex items-center justify-between gap-3 rounded-2xl border border-burgundy/15 bg-burgundy/[0.05] px-4 py-3 text-[0.95rem] text-wine transition hover:bg-burgundy/[0.08]"
+    >
+      <span>
+        <span className="text-wine/60">{en ? "Your next Sunday: " : "Je volgende zondag: "}</span>
+        <span className="font-semibold">
+          {day} · {displayCity(event.city, locale)}
+        </span>
+      </span>
+      <span className="shrink-0 text-sm font-semibold text-burgundy">{en ? "View" : "Bekijk"} →</span>
+    </Link>
   );
 }

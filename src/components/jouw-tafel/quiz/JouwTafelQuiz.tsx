@@ -1,5 +1,6 @@
 "use client";
 
+import { MemberTabBar, hasSundaySoon } from "@/components/jouw-tafel/MemberTabBar";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -654,7 +655,7 @@ export function JouwTafelQuiz({
 
   /** Settings (language, preferences, log out). Pending saves go first;
    * `terug` brings the back arrow to this same step. */
-  const settingsHref = `${jouwTafelSettingsPath(locale)}?terug=${step}`;
+  const settingsHref = `${jouwTafelSettingsPath(locale)}?tab=voorkeuren&terug=${step}`;
   const openSettings = useCallback(async () => {
     await settle();
     router.push(settingsHref);
@@ -871,6 +872,16 @@ export function JouwTafelQuiz({
           </motion.div>
         </AnimatePresence>
       </main>
+      {!guest && step === "kies" ? (
+        <MemberTabBar
+          locale={locale}
+          active="zondagen"
+          soon={hasSundaySoon(
+            events.filter((e) => booked[e.id]).map((e) => e.startsAt),
+            now,
+          )}
+        />
+      ) : null}
       <PhotoPreload photo={nextPhoto} />
       <AnimatePresence>
         {toast ? (

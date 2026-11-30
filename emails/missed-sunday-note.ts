@@ -24,12 +24,12 @@ export function missedSundayNote(locale: "nl" | "en", fixed = false): { title: s
         title: "Can't make it after all?",
         body: fixed
           ? "Your seat is fixed and your table is made around you. If you really can't come, let someone come in your place through your table page. We understand it can happen. Whoever does it more often pays more for their next seat."
-          : "Until 7 days before, you can move your seat to another Sunday for free. After that your seat is fixed: let someone come in your place through your table page. We understand it can happen. Whoever does it more often pays more for their next seat.",
+          : "Until 7 days before, you can move your seat to another Sunday for free. After that, you can give your seat to someone else.",
       }
     : {
         title: "Kun je toch niet?",
         body: fixed
           ? "Je plek ligt vast en je tafel is op jou ingedeeld. Kun je echt niet, laat dan iemand in jouw plaats komen via je tafelpagina. Dat het kan gebeuren, snappen we. Wie het vaker doet, betaalt voor de volgende plek meer."
-          : "Tot 7 dagen vooraf verzet je je plek kosteloos naar een andere zondag. Daarna ligt je plek vast: laat dan iemand in jouw plaats komen via je tafelpagina. Dat het kan gebeuren, snappen we. Wie het vaker doet, betaalt voor de volgende plek meer.",
+          : "Tot 7 dagen vooraf verzet je je plek gratis naar een andere zondag. Daarna kun je je plek aan iemand anders geven.",
       };
 }

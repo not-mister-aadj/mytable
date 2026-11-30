@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PhotoCropper } from "@/components/PhotoCropper";
 import { OfferIcon } from "@/components/sunday-table-lp/OfferIcon";
 import { ArrowLeftIcon } from "@/components/jouw-tafel/icons";
+import { MemberTabBar, hasSundaySoon } from "@/components/jouw-tafel/MemberTabBar";
 import { TafelvriendenTab } from "@/components/jouw-tafel/settings/TafelvriendenTab";
 import type { Tafelvrienden } from "@/lib/tafelvrienden/server";
 import { JouwTafelLogoutButton } from "@/components/jouw-tafel/JouwTafelLogoutButton";
@@ -86,6 +87,8 @@ const SAVE_URL = "/api/auth/member/quiz";
 type IntroField = "askMeAbout" | "favoriteSpot" | "intoNow";
 export type SettingsTab = "reserveringen" | "vrienden" | "voorkeuren" | "account";
 const TABS: SettingsTab[] = ["reserveringen", "vrienden", "voorkeuren", "account"];
+/** Behind the avatar: the person themself. Bookings and friends have their own tab in the bar below. */
+const PROFILE_TABS: SettingsTab[] = ["voorkeuren", "account"];
 export type SettingsIntro = Record<IntroField, string>;
 
 type Sheet =
@@ -367,6 +370,22 @@ export function JouwTafelSettings({
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<string | null>(bookedNotice ? ms.bookedToast : memberNotice ? ms.welcomeToast : null);
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  // The bar below links here with another ?tab=: follow it.
+  const searchParams = useSearchParams();
+  const urlTab = searchParams.get("tab");
+  const [seenUrlTab, setSeenUrlTab] = useState(urlTab);
+  if (urlTab !== seenUrlTab) {
+    setSeenUrlTab(urlTab);
+    setTab(TABS.find((t) => t === urlTab) ?? "reserveringen");
+  }
+  const profileMode = tab === "voorkeuren" || tab === "account";
+  const [sundaySoon, setSundaySoon] = useState(false);
+  useEffect(() => {
+    // After mount: "now" differs between server and browser.
+    const frame = requestAnimationFrame(() => setSundaySoon(hasSundaySoon(bookings.upcoming.map((b) => b.startsAt), Date.now())));
+    return () => cancelAnimationFrame(frame);
+  }, [bookings.upcoming]);
+  const tabTitle = tab === "vrienden" ? (locale === "en" ? "Friends" : "Vrienden") : locale === "en" ? "My tables" : "Mijn tafels";
   // The profile photo: one state for the avatar on top and the row under
   // "Over jou"; picking a file opens the cropper, then it is uploaded.
   const [photo, setPhoto] = useState<string | null>(photoUrl);
@@ -711,12 +730,14 @@ export function JouwTafelSettings({
           >
             <ArrowLeftIcon className="h-[1.35rem] w-[1.35rem]" />
           </Link>
-          <p className="text-center text-[0.9rem] font-semibold text-wine">{s.title}</p>
+          <p className="text-center text-[0.9rem] font-semibold text-wine">{profileMode ? s.title : tabTitle}</p>
           <span />
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-md px-5 pb-16 pt-4">
+      <main className="mx-auto w-full max-w-md px-5 pb-28 pt-4">
+        {profileMode ? (
+          <>
         <div className="text-center">
           <button
             type="button"
@@ -782,8 +803,8 @@ export function JouwTafelSettings({
           ) : null}
         </div>
 
-        <div role="tablist" aria-label={s.title} className="mt-6 grid grid-cols-4 rounded-full bg-wine/[0.05] p-1">
-          {TABS.map((id) => (
+        <div role="tablist" aria-label={s.title} className="mt-6 grid grid-cols-2 rounded-full bg-wine/[0.05] p-1">
+          {PROFILE_TABS.map((id) => (
             <button
               key={id}
               type="button"
@@ -798,6 +819,10 @@ export function JouwTafelSettings({
             </button>
           ))}
         </div>
+          </>
+        ) : (
+          <h1 className="pt-2 font-serif text-[2rem] font-medium leading-tight text-wine">{tabTitle}</h1>
+        )}
 
         {tab === "reserveringen" ? (
         <>
@@ -1037,6 +1062,7 @@ export function JouwTafelSettings({
         </>
         ) : null}
       </main>
+      <MemberTabBar locale={locale} active={tab === "reserveringen" ? "tafels" : tab === "vrienden" ? "vrienden" : null} soon={sundaySoon} />
 
       {sheet?.kind === "question" ? (
         <BottomSheet key={sheet.step} labelledBy={SHEET_TITLE_ID} closeLabel={s.close} onClose={() => setSheet(null)} tone="cream">

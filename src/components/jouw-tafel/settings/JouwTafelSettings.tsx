@@ -10,6 +10,7 @@ import { ArrowLeftIcon } from "@/components/jouw-tafel/icons";
 import { MemberTabBar, hasSundaySoon } from "@/components/jouw-tafel/MemberTabBar";
 import { TafelvriendenTab } from "@/components/jouw-tafel/settings/TafelvriendenTab";
 import type { Tafelvrienden } from "@/lib/tafelvrienden/server";
+import type { VisitedBar } from "@/lib/jouw-tafel/visited-bars";
 import { JouwTafelLogoutButton } from "@/components/jouw-tafel/JouwTafelLogoutButton";
 import { BottomSheet } from "@/components/jouw-tafel/quiz/BottomSheet";
 import { QuizQuestion, QuizScreenContext, SHEET_TITLE_ID } from "@/components/jouw-tafel/quiz/quiz-screens";
@@ -231,6 +232,70 @@ function LockIcon() {
   );
 }
 
+
+const HISTORY_COPY = {
+  nl: {
+    komend: "Komend",
+    geschiedenis: "Geschiedenis",
+    title: (n: number) => `Waar je was · ${n} ${n === 1 ? "wijnbar" : "wijnbars"}`,
+    none: "Na je eerste zondag staat hier waar je was, met jouw beoordeling.",
+    review: "Beoordeel",
+    allBookings: "Alle eerdere boekingen",
+  },
+  en: {
+    komend: "Upcoming",
+    geschiedenis: "History",
+    title: (n: number) => `Where you've been · ${n} ${n === 1 ? "wine bar" : "wine bars"}`,
+    none: "After your first Sunday, this shows where you were, with your rating.",
+    review: "Rate it",
+    allBookings: "All earlier bookings",
+  },
+} as const;
+
+/** "Geschiedenis": every bar they sat at, with their stars or a link to rate it. */
+function VisitedBarsGroup({ visited, locale }: { visited: VisitedBar[]; locale: Locale }) {
+  const t = HISTORY_COPY[locale === "en" ? "en" : "nl"];
+  const bars = new Set(visited.map((v) => `${v.venue ?? ""}|${v.city}`)).size;
+  const day = (iso: string) =>
+    new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "nl-NL", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Amsterdam" }).format(new Date(iso));
+  return (
+    <Group title={visited.length ? t.title(bars) : t.geschiedenis}>
+      {visited.length === 0 ? (
+        <li className="px-4 py-5 text-center text-[0.95rem] text-wine/65">{t.none}</li>
+      ) : (
+        visited.map((v) => (
+          <li key={v.bookingId} className="flex items-center gap-3 px-4 py-3.5">
+            {v.imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={v.imageUrl} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover" />
+            ) : (
+              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-burgundy/[0.07] font-serif text-lg text-burgundy">
+                {(v.venue ?? v.city).charAt(0).toUpperCase()}
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[0.98rem] font-semibold text-wine">
+                {v.venue ?? "Sunday Social"} <span className="font-normal text-wine/50">· {displayCity(v.city, locale)}</span>
+              </span>
+              <span className="mt-0.5 block text-[0.82rem] text-wine/50">{day(v.startsAt)}</span>
+            </span>
+            {v.rating ? (
+              <span className="shrink-0 tracking-wide" aria-label={`${v.rating} / 5`}>
+                <span className="text-gold">{"★".repeat(v.rating)}</span>
+                <span className="text-wine/15">{"★".repeat(5 - v.rating)}</span>
+              </span>
+            ) : v.reviewPath ? (
+              <Link href={v.reviewPath} className="shrink-0 text-sm font-semibold text-burgundy underline decoration-burgundy/30 underline-offset-4">
+                {t.review} →
+              </Link>
+            ) : null}
+          </li>
+        ))
+      )}
+    </Group>
+  );
+}
+
 function Group({ title, children, note }: { title: string; children: ReactNode; note?: ReactNode }) {
   return (
     <section className="mt-8">
@@ -336,6 +401,7 @@ export function JouwTafelSettings({
   initialTab = "reserveringen",
   photoUrl = null,
   tafelvrienden = { recent: [], friends: [], reports: [] },
+  visited = [],
 }: {
   locale: Locale;
   userId: string;
@@ -343,6 +409,8 @@ export function JouwTafelSettings({
   accountFirstName: string;
   initialState: QuizState;
   bookings: { upcoming: SettingsBooking[]; past: SettingsBooking[] };
+  /** "Geschiedenis": the bars they were at, newest first. */
+  visited?: VisitedBar[];
   mailsOn: boolean;
   backHref: string;
   terug: QuizStepId | null;
@@ -427,6 +495,7 @@ export function JouwTafelSettings({
   const [mailsOn, setMailsOn] = useState(initialMailsOn);
   const [mailsBusy, setMailsBusy] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [tablesView, setTablesView] = useState<"komend" | "geschiedenis">("komend");
   const [deleting, setDeleting] = useState(false);
   const [confirmMove, setConfirmMove] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -826,6 +895,24 @@ export function JouwTafelSettings({
 
         {tab === "reserveringen" ? (
         <>
+        <div role="tablist" aria-label={tabTitle} className="mt-5 grid grid-cols-2 rounded-full bg-wine/[0.05] p-1">
+          {(["komend", "geschiedenis"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tablesView === id}
+              onClick={() => setTablesView(id)}
+              className={`min-h-10 rounded-full px-2 text-[0.85rem] font-semibold transition ${
+                tablesView === id ? "bg-white text-burgundy shadow-[0_2px_8px_rgba(43,13,18,0.1)]" : "text-wine/55"
+              }`}
+            >
+              {HISTORY_COPY[locale === "en" ? "en" : "nl"][id]}
+            </button>
+          ))}
+        </div>
+        {tablesView === "komend" ? (
+        <>
         {membership || MEMBERSHIP_OPEN || MEMBERSHIP_AT_BOOKING ? (
         <Group title={ms.group} note={membership && membership.summary.kind !== "free" ? ms.note : undefined}>
           {membership?.summary.kind === "free" ? (
@@ -911,6 +998,13 @@ export function JouwTafelSettings({
               </Link>
             </li>
           )}
+        </Group>
+        </>
+        ) : (
+        <>
+        <VisitedBarsGroup visited={visited} locale={locale} />
+        {bookings.past.length ? (
+          <Group title={HISTORY_COPY[locale === "en" ? "en" : "nl"].allBookings}>
           {bookings.past.length ? (
             <li>
               <button
@@ -927,7 +1021,10 @@ export function JouwTafelSettings({
               {showPast ? <ul className="divide-y divide-wine/[0.07] border-t border-wine/[0.07] bg-cream/30">{bookings.past.map(bookingRow)}</ul> : null}
             </li>
           ) : null}
-        </Group>
+          </Group>
+        ) : null}
+        </>
+        )}
 
         </>
         ) : null}

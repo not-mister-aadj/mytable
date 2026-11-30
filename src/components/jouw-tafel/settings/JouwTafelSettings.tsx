@@ -68,6 +68,8 @@ export type SettingsBooking = {
     | { state: "too_late" }
     | { state: "none" }
     | null;
+  venue?: { name: string; address: string | null } | null;
+  tablePath?: string | null;
 };
 
 /** The membership group at the top (null: not a member, "Word lid"). */
@@ -763,7 +765,7 @@ export function JouwTafelSettings({
               {b.name ? b.name[locale] : s.reservations.tableName}
             </span>
             <span className="mt-1 block truncate text-[0.85rem] leading-tight text-wine/55">
-              {shortDate(b.startsAt, locale)} · {clockTime(b.startsAt, locale)} · {displayCity(b.city, locale)}
+              {shortDate(b.startsAt, locale)} · {clockTime(b.startsAt, locale)} · {b.venue ? b.venue.name : displayCity(b.city, locale)}
             </span>
             <span className="mt-1 block truncate text-[0.8rem] leading-tight text-wine/45">
               {s.reservations.seats(b.seats)} · {b.code}
@@ -1200,7 +1202,35 @@ export function JouwTafelSettings({
               {ms.memberSeat}
             </p>
           ) : null}
-          <p className="mt-5 text-[0.92rem] leading-relaxed text-wine/70">{s.reservations.whereNote}</p>
+          {sheet.booking.venue ? (
+            <div className="mt-5 rounded-2xl border border-wine/[0.08] bg-cream/60 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-burgundy/80">{locale === "en" ? "Where" : "Waar"}</p>
+              <p className="mt-1.5 font-serif text-[1.2rem] text-wine">{sheet.booking.venue.name}</p>
+              {sheet.booking.venue.address ? <p className="text-[0.92rem] text-wine/65">{sheet.booking.venue.address}</p> : null}
+              <p className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[0.92rem] font-semibold">
+                {sheet.booking.venue.address ? (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${sheet.booking.venue.name}, ${sheet.booking.venue.address}`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-burgundy underline decoration-burgundy/30 underline-offset-4"
+                  >
+                    {locale === "en" ? "Directions" : "Route"} →
+                  </a>
+                ) : null}
+                {sheet.booking.tablePath ? (
+                  <Link
+                    href={locale === "en" ? `/en${sheet.booking.tablePath}` : sheet.booking.tablePath}
+                    className="text-burgundy underline decoration-burgundy/30 underline-offset-4"
+                  >
+                    {locale === "en" ? "Your table and group" : "Je tafel en groep"} →
+                  </Link>
+                ) : null}
+              </p>
+            </div>
+          ) : (
+            <p className="mt-5 text-[0.92rem] leading-relaxed text-wine/70">{s.reservations.whereNote}</p>
+          )}
           {sheet.booking.isMemberSeat ? (
             sheet.booking.cancellable ? (
               confirmCancel ? (

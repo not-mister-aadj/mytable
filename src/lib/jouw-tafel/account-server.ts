@@ -1,3 +1,4 @@
+import { tablePageUrl } from "@/lib/table-page";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/db/index";
 import {
@@ -47,6 +48,10 @@ export type MemberBooking = {
   /** "Verzetten naar de volgende zondag" for an upcoming Sunday Table seat;
    * null when it does not apply. */
   reschedule: RescheduleOption | null;
+  /** The bar, once the location mail for this Sunday went out; else null. */
+  venue?: { name: string; address: string | null } | null;
+  /** The table page (group, tablemates, picks), once the bar is known. */
+  tablePath?: string | null;
 };
 
 /**
@@ -92,7 +97,7 @@ export async function getMemberBookings(email: string): Promise<{ upcoming: Memb
   const candidates = rows.some((r) => r.experienceType === JOUW_TAFEL_TYPE && r.startsAt.getTime() >= now)
     ? await loadRescheduleCandidates()
     : [];
-  const all = rows.map((r) => ({
+  const all: MemberBooking[] = rows.map((r) => ({
     id: r.id,
     eventId: r.eventId,
     code: reservationCode(r.id),
@@ -108,10 +113,47 @@ export async function getMemberBookings(email: string): Promise<{ upcoming: Memb
         ? rescheduleOption({ id: r.eventId, city: r.city, nameNl: r.nameNl, startsAt: r.startsAt }, r.seats, candidates, now)
         : null,
   }));
+  const upcoming = all.filter((b) => new Date(b.startsAt).getTime() >= now);
+  const revealed = await revealedVenues(upcoming.map((b) => b.id)).catch(() => new Map<string, { name: string; address: string | null }>());
+  for (const b of upcoming) {
+    const venue = revealed.get(b.id) ?? null;
+    b.venue = venue;
+    b.tablePath = venue ? await tablePageUrl(b.id, "nl", "").catch(() => null) : null;
+  }
   return {
-    upcoming: all.filter((b) => new Date(b.startsAt).getTime() >= now),
+    upcoming,
     past: all.filter((b) => new Date(b.startsAt).getTime() < now).reverse(),
   };
+}
+
+/**
+ * Per booking: its bar (the group's, else the Sunday's first), but only once
+ * the location mail for that Sunday has gone out to someone, so the account
+ * never tells the location before the mail does.
+ */
+async function revealedVenues(bookingIds: string[]): Promise<Map<string, { name: string; address: string | null }>> {
+  const out = new Map<string, { name: string; address: string | null }>();
+  if (bookingIds.length === 0) return out;
+  const rows = (await getDb().execute(sql`
+    select b.id, coalesce(gv.name, fv.name) as name, coalesce(gv.address, fv.address) as address
+    from bookings b
+    join events e on e.id = b.event_id
+    left join event_groups g on g.id = b.group_id
+    left join venues gv on gv.id = g.venue_id
+    left join lateral (
+      select v.name, v.address from event_venues ev join venues v on v.id = ev.venue_id
+      where ev.event_id = e.id order by ev.position limit 1
+    ) fv on true
+    where b.id in (${sql.join(bookingIds.map((id) => sql`${id}::uuid`), sql`, `)})
+      and exists (
+        select 1 from bookings ob join email_log l on l.email_normalized = lower(trim(ob.email))
+        where ob.event_id = e.id and l.sent_at > e.starts_at - interval '14 days' and l.sent_at < e.starts_at
+          and (l.subject ilike '%locatie%' or l.subject ilike '%location%' or l.subject ilike '%je Sunday Social bij%'
+            or l.subject ilike '%your Sunday Social at%' or l.subject ilike '%volgende week zondag%' or l.subject ilike '%next sunday at%'
+            or l.subject ilike 'aanstaande zondag bij%' or l.subject ilike 'this sunday at%')
+      )`)) as unknown as Array<{ id: string; name: string | null; address: string | null }>;
+  for (const r of rows) if (r.name) out.set(r.id, { name: r.name, address: r.address });
+  return out;
 }
 
 // ---------------------------------------------------------------- mail switch

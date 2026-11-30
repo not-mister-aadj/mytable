@@ -248,36 +248,36 @@ export function BookingConfirmationEmail({
         ]}
       />
 
-      <CTASection
-        helperText={
-          isSundayTable
-            ? en
-              ? "See the venue and everything else about your table."
-              : "Bekijk de locatie en alles over je tafel."
-            : en
-              ? "See all details for your table and restaurants."
-              : "Bekijk alle details van je tafel en restaurants."
-        }
-        href={eventUrl}
-        label={en ? "View your table →" : "Bekijk je tafel →"}
-      />
-
+      {/* One button: their account has the booking, and later the venue. */}
       {accountUrl ? (
         <CTASection
           helperText={
             newAccount
               ? en
-                ? "You now have a MyTable account on this email address."
-                : "Je hebt nu een MyTable-account op dit e-mailadres."
+                ? "You now have a MyTable account on this email address. Your booking is there, and the venue as soon as it's known."
+                : "Je hebt nu een MyTable-account op dit e-mailadres. Daar staat je boeking, en de locatie zodra die bekend is."
               : en
-                ? "All your bookings in one place."
-                : "Al je boekingen op één plek."
+                ? "Your booking, and the venue as soon as it's known."
+                : "Je boeking, en de locatie zodra die bekend is."
           }
           href={accountUrl}
           label={en ? "View your booking →" : "Bekijk je boeking →"}
-          variant="secondary"
         />
-      ) : null}
+      ) : (
+        <CTASection
+          helperText={
+            isSundayTable
+              ? en
+                ? "See everything about your table."
+                : "Bekijk alles over je tafel."
+              : en
+                ? "See all details for your table and restaurants."
+                : "Bekijk alle details van je tafel en restaurants."
+          }
+          href={eventUrl}
+          label={en ? "View your table →" : "Bekijk je tafel →"}
+        />
+      )}
 
       {ticketUrl ? (
         <CTASection

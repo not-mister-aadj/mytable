@@ -395,6 +395,7 @@ async function composeSundayMail(
         booked,
         firstName: guest.firstName || undefined,
         plusOneName: guest.plusOneName,
+        seats: guest.seats,
         dateLabel: dateLabel(ctx.startsAt, locale),
         time: time(ctx.startsAt),
         venueName: venue.name,
@@ -482,10 +483,10 @@ async function composeSundayMail(
     return {
       subject: again
         ? nl
-          ? `Nog even: kom je ${day}?`
+          ? `Nog even: ${guest.seats > 1 ? "komen jullie" : "kom je"} ${day}?`
           : `Quick reminder: are you coming on ${day}?`
         : nl
-          ? `Kom je ${day}? · ${ctx.city}`
+          ? `${guest.seats > 1 ? "Komen jullie" : "Kom je"} ${day}? · ${ctx.city}`
           : `Are you coming on ${day}? · ${ctx.city}`,
       ...confirmMail({
         locale,
@@ -493,6 +494,7 @@ async function composeSundayMail(
         city: ctx.city,
         startsAt: ctx.startsAt,
         again,
+        seats: guest.seats,
         yesUrl: await confirmUrl(guest.bookingId, locale),
         moveUrl: await moveUrl(guest.bookingId, locale),
       }),
@@ -547,6 +549,7 @@ async function composeSundayMail(
       locale,
       firstName: guest.firstName || undefined,
       plusOneName: guest.plusOneName,
+      seats: guest.seats,
       groupNumber: guest.groupNumber ?? 0,
       venueName: venue.name,
       address: venue.address,
@@ -768,6 +771,8 @@ export function confirmMail(p: {
   city: string;
   startsAt: Date;
   again?: boolean;
+  /** Seats on the booking: from 2, it talks to "jullie". */
+  seats?: number;
   yesUrl: string;
   moveUrl: string;
   now?: Date;
@@ -780,6 +785,7 @@ export function confirmMail(p: {
   const days = Math.round((Date.parse(`${amsterdamDateIso(p.startsAt)}T12:00:00Z`) - Date.parse(`${amsterdamDateIso(p.now ?? new Date())}T12:00:00Z`)) / 86_400_000);
   const inDays = nl ? `Over ${NL_NUMBERS[days] ?? days} dagen` : `In ${EN_NUMBERS[days] ?? days} days`;
   const dayOfMonth = Number(amsterdamDateIso(p.startsAt).split("-")[2]);
+  const duo = (p.seats ?? 1) > 1;
   const before = p.again
     ? nl
       ? [hi, `We hebben nog niet van je gehoord. Morgen delen we de tafels in voor ${day}.`]
@@ -787,25 +793,43 @@ export function confirmMail(p: {
     : nl
       ? [
           hi,
-          `${inDays} schuif je aan in ${p.city}: ${day} om ${at}.`,
-          "We delen de tafels in op wie er komt. Jouw tafel wordt om jou heen gebouwd, met mensen van rond jouw leeftijd. Valt er iemand weg, dan merkt de hele tafel dat. Het is voor iedereen leuker als de groep compleet is.",
-          "We snappen dat er soms iets tussen komt. Daarom vragen we het nu, nu je je plek nog gratis kunt verzetten naar een andere datum:",
+          duo ? `${inDays} schuiven jullie aan in ${p.city}: ${day} om ${at}.` : `${inDays} schuif je aan in ${p.city}: ${day} om ${at}.`,
+          duo
+            ? "We delen de tafels in op wie er komt. Jullie tafel wordt om jullie heen gebouwd, met mensen van rond jullie leeftijd. Valt er iemand weg, dan merkt de hele tafel dat. Het is voor iedereen leuker als de groep compleet is."
+            : "We delen de tafels in op wie er komt. Jouw tafel wordt om jou heen gebouwd, met mensen van rond jouw leeftijd. Valt er iemand weg, dan merkt de hele tafel dat. Het is voor iedereen leuker als de groep compleet is.",
+          duo
+            ? "We snappen dat er soms iets tussen komt. Daarom vragen we het nu, nu jullie je plekken nog gratis kunnen verzetten naar een andere datum:"
+            : "We snappen dat er soms iets tussen komt. Daarom vragen we het nu, nu je je plek nog gratis kunt verzetten naar een andere datum:",
         ]
       : [
           hi,
           `${inDays} you're joining the table in ${p.city}: ${day} at ${at}.`,
-          "We make the tables around who is coming. Yours is built around you, with people around your age. When someone drops out, the whole table notices. It's nicer for everyone when the group is complete.",
-          "We know things come up. That's why we ask now, while you can still move your seat to another date for free:",
+          duo
+            ? "We make the tables around who is coming. Yours is built around you both, with people around your age. When someone drops out, the whole table notices. It's nicer for everyone when the group is complete."
+            : "We make the tables around who is coming. Yours is built around you, with people around your age. When someone drops out, the whole table notices. It's nicer for everyone when the group is complete.",
+          duo
+            ? "We know things come up. That's why we ask now, while you can still move your seats to another date for free:"
+            : "We know things come up. That's why we ask now, while you can still move your seat to another date for free:",
         ];
   const after = p.again
     ? nl
       ? ["Na morgen kan verzetten niet meer.", "MyTable"]
       : ["After tomorrow, moving is no longer possible.", "MyTable"]
     : nl
-      ? [`Verzetten kan tot ${until}. Die dag sturen we je de locatie. Daarna ligt je plek vast en rekent je tafel op je.`, `Tot de ${dayOfMonth}e,\nMyTable`]
-      : [`You can move until ${until}. That day we send you the location. After that your seat is fixed and your table counts on you.`, "See you then,\nMyTable"];
-  const yes = nl ? "Ja, ik kom" : "Yes, I'm coming";
-  const move = nl ? "Ik wil verzetten" : "I'd like to move";
+      ? [
+          duo
+            ? `Verzetten kan tot ${until}. Die dag sturen we je de locatie. Daarna liggen jullie plekken vast en rekent jullie tafel op jullie.`
+            : `Verzetten kan tot ${until}. Die dag sturen we je de locatie. Daarna ligt je plek vast en rekent je tafel op je.`,
+          `Tot de ${dayOfMonth}e,\nMyTable`,
+        ]
+      : [
+          duo
+            ? `You can move until ${until}. That day we send you the location. After that your seats are fixed and your table counts on you both.`
+            : `You can move until ${until}. That day we send you the location. After that your seat is fixed and your table counts on you.`,
+          "See you then,\nMyTable",
+        ];
+  const yes = nl ? (duo ? "Ja, we komen" : "Ja, ik kom") : duo ? "Yes, we're coming" : "Yes, I'm coming";
+  const move = nl ? (duo ? "We willen verzetten" : "Ik wil verzetten") : duo ? "We'd like to move" : "I'd like to move";
   const text = [...before, `${yes}: ${p.yesUrl}\n${move}: ${p.moveUrl}`, ...after].join("\n\n");
   const para = (lines: string[]) => lines.map((l) => `<p style="margin:0 0 16px">${escapeHtml(l).replace(/\n/g, "<br>")}</p>`).join("");
   const button = (url: string, label: string, solid: boolean) =>

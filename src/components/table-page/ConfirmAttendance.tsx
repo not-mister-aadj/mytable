@@ -27,6 +27,24 @@ const COPY = {
   },
 } as const;
 
+/** The same for a booking of 2 or more: "jullie". */
+const DUO_COPY = {
+  nl: {
+    ...COPY.nl,
+    title: "Komen jullie zondag?",
+    yes: "Ja, we komen",
+    doneTitle: "Jullie staan erbij.",
+    later: (day: string) => `${day} horen jullie waar jullie aan tafel zitten.`,
+    soon: "Jullie tafel rekent op jullie.",
+  },
+  en: {
+    ...COPY.en,
+    yes: "Yes, we're coming",
+    doneTitle: "You're both in.",
+    soon: "Your table counts on you both.",
+  },
+} as const;
+
 const card = "rounded-3xl border border-gold/30 bg-cream px-6 py-8 text-center shadow-[0_20px_50px_rgba(43,13,18,0.06)] sm:px-8";
 
 /**
@@ -42,6 +60,7 @@ export function ConfirmAttendance({
   locationDay,
   confirmed,
   tableHref,
+  seats = 1,
 }: {
   token: string;
   locale: "nl" | "en";
@@ -53,8 +72,10 @@ export function ConfirmAttendance({
   locationDay: string;
   confirmed: boolean;
   tableHref: string;
+  /** Seats on the booking: from 2, it talks to "jullie". */
+  seats?: number;
 }) {
-  const t = COPY[locale];
+  const t = seats > 1 ? DUO_COPY[locale] : COPY[locale];
   const [done, setDone] = useState(confirmed);
   const [error, setError] = useState(false);
   const [pending, start] = useTransition();

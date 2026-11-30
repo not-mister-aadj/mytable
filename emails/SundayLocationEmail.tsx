@@ -17,6 +17,8 @@ export type SundayLocationEmailProps = {
   locale: "nl" | "en";
   firstName?: string;
   plusOneName?: string | null;
+  /** Seats on the booking (also without a +1 name). */
+  seats?: number;
   dateLabel: string;
   time: string;
   venueName: string;
@@ -112,7 +114,9 @@ export function SundayLocationEmail(p: SundayLocationEmailProps) {
   const greeting = nl
     ? `Hoi${p.firstName ? ` ${p.firstName}` : ""},`
     : `Hi${p.firstName ? ` ${p.firstName}` : ""},`;
-  const withPlusOne = Boolean(p.plusOneName);
+  const seats = Math.max(p.seats ?? 1, p.plusOneName ? 2 : 1);
+  const withPlusOne = seats > 1;
+  const company = seats > 2 ? (nl ? "je gasten" : "your guests") : (p.plusOneName ?? (nl ? "je gast" : "your guest"));
   const whenNl = p.thisWeek ? "Aanstaande zondag" : "Volgende week zondag";
   const whenEn = p.thisWeek ? "This Sunday" : "Next Sunday";
 
@@ -218,8 +222,8 @@ export function SundayLocationEmail(p: SundayLocationEmailProps) {
           value={
             withPlusOne
               ? nl
-                ? `2 plekken, voor jou en ${p.plusOneName}`
-                : `2 seats, for you and ${p.plusOneName}`
+                ? `${seats} plekken, voor jou en ${company}`
+                : `${seats} seats, for you and ${company}`
               : nl
                 ? "1 plek aan tafel"
                 : "1 seat at the table"

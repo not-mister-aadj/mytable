@@ -151,6 +151,7 @@ export async function JouwTafelQuizPage({
       booked={booked}
       matches={matches}
       photoUrl={photoUrl}
+      accountEmail={user?.email ?? null}
     />
   );
 }

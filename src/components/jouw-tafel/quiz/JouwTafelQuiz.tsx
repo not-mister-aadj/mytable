@@ -317,6 +317,7 @@ export function JouwTafelQuiz({
   booked = {},
   matches = {},
   photoUrl = null,
+  accountEmail = null,
   guest = false,
   buyer = false,
 }: {
@@ -343,6 +344,8 @@ export function JouwTafelQuiz({
   membership?: ClientMembership | null;
   /** Tables this person already has a seat at: event id to seats. */
   booked?: Record<string, number>;
+  /** The signed-in account's address (null for a guest). */
+  accountEmail?: string | null;
   /** Per table: how many of their mutual likes have a seat there. */
   matches?: Record<string, number>;
   /** Their profile photo, for the avatar on top. */
@@ -808,6 +811,7 @@ export function JouwTafelQuiz({
     primaryActionRef,
     photoUrl: photo,
     setPhotoUrl: setPhoto,
+    accountEmail,
   };
 
   const slide = reduceMotion ? 0 : 36;

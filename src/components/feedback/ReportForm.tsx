@@ -127,7 +127,7 @@ export function ReportForm({ page, token }: { page: FeedbackPage; token: string 
       <div className="mt-6 flex items-center gap-4">
         <button
           type="button"
-          disabled={pending || !body.trim()}
+          disabled={pending || !body.trim() || (about.length === 0 && !aboutVenue && !aboutOther)}
           onClick={send}
           className="rounded-full bg-burgundy px-6 py-3 text-sm font-semibold text-cream transition hover:bg-burgundy/90 disabled:opacity-50"
         >

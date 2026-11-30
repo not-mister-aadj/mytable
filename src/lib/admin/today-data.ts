@@ -1,3 +1,4 @@
+import { REAL_REPORT_SQL } from "@/lib/feedback-report-sql";
 import { notInArray, sql } from "drizzle-orm";
 import { getDb } from "@/db/index";
 import { adminTodos } from "@/db/schema";
@@ -211,7 +212,7 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
   const reports = await db.execute<{ id: string; event_id: string; name: string | null; email: string; city: string; body: string }>(sql`
     select r.id, r.event_id, b.customer_name as name, b.email, e.city, r.body
     from feedback_reports r join bookings b on b.id = r.booking_id join events e on e.id = r.event_id
-    where r.created_at > now() - interval '30 days'
+    where r.created_at > now() - interval '30 days' and ${sql.raw(REAL_REPORT_SQL)}
     order by r.created_at desc`);
   for (const r of reports) {
     todos.push({

@@ -70,6 +70,55 @@ function urlWithStep(onCodeStep: boolean): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/** The email in this browser's Supabase login cookie (whole or in chunks), or null. */
+export function signedInEmailFromCookie(cookieHeader: string): string | null {
+  const parts = new Map<string, string>();
+  for (const pair of cookieHeader.split(";")) {
+    const i = pair.indexOf("=");
+    if (i < 0) continue;
+    const name = pair.slice(0, i).trim();
+    if (/^sb-[a-z0-9]+-auth-token(\.\d+)?$/.test(name)) parts.set(name, decodeURIComponent(pair.slice(i + 1).trim()));
+  }
+  if (parts.size === 0) return null;
+  const names = [...parts.keys()].sort((a, b) => Number(a.split(".")[1] ?? -1) - Number(b.split(".")[1] ?? -1));
+  let raw = names.map((n) => parts.get(n)!).join("");
+  try {
+    if (raw.startsWith("base64-")) raw = atob(raw.slice(7).replace(/-/g, "+").replace(/_/g, "/"));
+    const session = JSON.parse(raw) as { user?: { email?: string } } | [string, ...unknown[]];
+    const email = Array.isArray(session) ? null : session.user?.email;
+    return typeof email === "string" && email.includes("@") ? email : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ends the session in this browser only, cookies included. */
+async function signOutHere(): Promise<void> {
+  await createSupabaseBrowserClient()
+    .auth.signOut({ scope: "local" })
+    .catch(() => undefined);
+  for (const pair of document.cookie.split(";")) {
+    const name = pair.split("=")[0]!.trim();
+    if (/^sb-[a-z0-9]+-auth-token(\.\d+)?$/.test(name)) document.cookie = `${name}=; Max-Age=0; path=/`;
+  }
+}
+
+/** Signed in already, yet on this screen (a page restored with "back"). */
+const SIGNED_IN_COPY = {
+  nl: {
+    title: "Je bent al ingelogd",
+    body: (email: string) => `Je bent ingelogd als ${email}.`,
+    goOn: "Verder",
+    other: "Ander account gebruiken",
+  },
+  en: {
+    title: "You're already logged in",
+    body: (email: string) => `You're logged in as ${email}.`,
+    goOn: "Continue",
+    other: "Use another account",
+  },
+} as const;
+
 function ErrorIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="mt-px shrink-0">
@@ -191,6 +240,9 @@ export function JouwTafelAuthForm({
   const lastTriedCode = useRef<string | null>(null);
   const trackedStep = useRef<string | null>(null);
   const trackedInApp = useRef(false);
+  /** The account this browser is signed in to, when this screen shows anyway. */
+  const [signedInAs, setSignedInAs] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
 
   const onCodeStepInUrl = searchParams.get(CODE_STEP_PARAM) === CODE_STEP_VALUE;
   const step: "email" | "code" = onCodeStepInUrl && sentTo ? "code" : "email";
@@ -233,6 +285,31 @@ export function JouwTafelAuthForm({
     // Mount only: later URL changes come from our own history entries.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The server sends someone who is signed in onward, but "back" can bring
+  // this screen out of the browser's cache. Then say who is signed in,
+  // instead of a form that quietly carries on with that account.
+  useEffect(() => {
+    if (startFresh || codeFirst) return;
+    let cancelled = false;
+    // Read from the login cookie: on a page brought back from the cache the
+    // Supabase client can still hold the signed-out state it started with.
+    const frame = requestAnimationFrame(() => {
+      if (!cancelled) setSignedInAs(signedInEmailFromCookie(document.cookie));
+    });
+    // Restored as a whole from the back/forward cache: this page still holds
+    // the state from before, so ask the server again (it sends a signed-in
+    // visitor onward).
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [startFresh, codeFirst]);
 
   useEffect(() => {
     if (trackedStep.current === step) return;
@@ -346,6 +423,15 @@ export function JouwTafelAuthForm({
     }
 
     setSending(true);
+    // Signed in to another account in this browser: end that session first,
+    // or the next page load carries on as that account and the code is never asked.
+    const signedIn = signedInEmailFromCookie(document.cookie);
+    const currentEmail = signedIn ? normalizeAuthEmail(signedIn) : null;
+    if (currentEmail && currentEmail === target && !codeFirst) {
+      window.location.assign(welcomePath);
+      return;
+    }
+    if (currentEmail && currentEmail !== target) await signOutHere();
     // An account for another address than this browser's guest: start
     // fresh, so the guest's answers and waitlist rows stay with the guest.
     if (account && guestEmail && guestEmail !== target) {
@@ -485,6 +571,36 @@ export function JouwTafelAuthForm({
 
   function goToSignUpWithEmail() {
     storeEmail(normalizeAuthEmail(email));
+  }
+
+  async function onUseOtherAccount() {
+    if (switching) return;
+    setSwitching(true);
+    await signOutHere();
+    setSwitching(false);
+    setSignedInAs(null);
+    setEmail("");
+    requestAnimationFrame(() => emailRef.current?.focus());
+  }
+
+  if (signedInAs && step === "email") {
+    const t = SIGNED_IN_COPY[locale === "en" ? "en" : "nl"];
+    return (
+      <div>
+        <h1 className="font-serif text-[2rem] font-medium leading-[1.1] tracking-tight text-wine text-balance">{t.title}</h1>
+        <p className="mt-3 text-[1.02rem] leading-relaxed text-wine/70">{t.body(signedInAs)}</p>
+        <div className="mt-7 space-y-4">
+          <a href={welcomePath} className={primaryButton}>
+            {t.goOn}
+          </a>
+          <p className="text-center text-sm">
+            <button type="button" onClick={() => void onUseOtherAccount()} disabled={switching} className={textLink}>
+              {t.other}
+            </button>
+          </p>
+        </div>
+      </div>
+    );
   }
 
   if (step === "code" && sentTo) {

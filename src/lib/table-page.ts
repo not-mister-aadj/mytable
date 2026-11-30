@@ -118,6 +118,8 @@ export type TablePage = {
     /** Their profile photo (the one in settings and the feedback form). */
     photoUrl: string | null;
     plusOneName: string | null;
+    /** Seats on their booking. */
+    seats: number;
     answered: boolean;
     shared: boolean;
     /** What they filled in, to edit it on the page. */
@@ -267,6 +269,7 @@ export async function loadTablePage(bookingId: string, now = Date.now()): Promis
       firstName: firstName(booking.customerName),
       photoUrl: await getProfilePhoto(booking.email).catch(() => null),
       plusOneName: booking.seats >= 2 ? booking.introPlusOneName?.trim() || null : null,
+      seats: booking.seats,
       answered: answered(booking),
       shared: answered(booking) && booking.introShareConsent,
       intro: {

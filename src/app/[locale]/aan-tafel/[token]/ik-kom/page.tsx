@@ -54,6 +54,7 @@ export default async function ConfirmAttendanceRoute({ params }: Props) {
               placeKnown={Boolean(usable.venue)}
               locationDay={locationDay}
               confirmed={Boolean(row?.at)}
+              seats={usable.me.seats}
               tableHref={`${locale === "en" ? "/en" : ""}/aan-tafel/${encodeURIComponent(token)}`}
             />
           ) : (

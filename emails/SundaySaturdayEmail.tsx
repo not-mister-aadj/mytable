@@ -15,6 +15,8 @@ export type SundaySaturdayEmailProps = {
   locale: "nl" | "en";
   firstName?: string;
   plusOneName?: string | null;
+  /** Seats on the booking (also without a +1 name). */
+  seats?: number;
   groupNumber: number;
   venueName: string;
   address: string;
@@ -61,7 +63,15 @@ export function SundaySaturdayEmail(p: SundaySaturdayEmailProps) {
           {nl
             ? `Zeg bij binnenkomst dat je bij MyTable hoort, groep ${p.groupNumber}. Dan wijst het team van ${p.venueName} je je tafel.`
             : `When you arrive, say you're with MyTable, group ${p.groupNumber}. The ${p.venueName} team will show you to your table.`}
-          {p.plusOneName ? (nl ? ` ${p.plusOneName} zit natuurlijk naast je.` : ` ${p.plusOneName} sits with you, of course.`) : ""}
+          {p.plusOneName
+            ? nl
+              ? ` ${p.plusOneName} zit natuurlijk naast je.`
+              : ` ${p.plusOneName} sits with you, of course.`
+            : (p.seats ?? 1) > 1
+              ? nl
+                ? " Jullie zitten natuurlijk samen."
+                : " You sit together, of course."
+              : ""}
         </Text>
         {p.opensForUs ? (
           <Text style={{ ...emailType.body, fontWeight: 700, margin: "0 0 14px" }}>

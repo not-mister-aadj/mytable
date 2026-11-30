@@ -75,27 +75,10 @@ export default async function AdminFeedbackPage({ searchParams }: Props) {
 
       <section>
         <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-wine/45">Alle antwoorden · {data.rows.length}</h2>
-        <div className="mt-3 overflow-x-auto rounded-xl border border-border-subtle bg-beige/60">
-          <table className="w-full min-w-[1100px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-border-subtle text-xs uppercase tracking-[0.06em] text-wine/50">
-                <th className="px-4 py-2.5">Zondag</th>
-                <th className="px-4 py-2.5">Gast</th>
-                <th className="px-4 py-2.5">Ingevuld</th>
-                <th className="px-4 py-2.5">Gezelschap</th>
-                <th className="px-4 py-2.5">Bar</th>
-                <th className="px-4 py-2.5">Wil terugzien</th>
-                <th className="px-4 py-2.5">Wat was leuk</th>
-                <th className="px-4 py-2.5">Kan beter</th>
-                <th className="px-4 py-2.5">Komt terug</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((r) => (
-                <AnswerRow key={r.bookingId} r={r} />
-              ))}
-            </tbody>
-          </table>
+        <div className="mt-3 space-y-6">
+          {groupBySunday(data.rows).map((g) => (
+            <SundayAnswers key={g.eventId} rows={g.rows} />
+          ))}
         </div>
       </section>
     </div>
@@ -185,71 +168,121 @@ function Mood({ mood, venue }: { mood: string | null; venue?: boolean }) {
 const nextLabel = (n: NextBooking) =>
   [n.how === "member" ? "lid" : n.how === "free" ? "gratis plek" : null, n.early ? "al eerder geboekt" : null].filter(Boolean).join(" · ");
 
-function AnswerRow({ r }: { r: FeedbackListRow }) {
-  const day = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }).format(new Date(r.startsAt));
+/** The answers per Sunday, newest Sunday first, in the order they came. */
+function groupBySunday(rows: FeedbackListRow[]): { eventId: string; rows: FeedbackListRow[] }[] {
+  const groups = new Map<string, FeedbackListRow[]>();
+  for (const r of rows) groups.set(r.eventId, [...(groups.get(r.eventId) ?? []), r]);
+  return [...groups].map(([eventId, list]) => ({ eventId, rows: list }));
+}
+
+const dayLabel = (iso: string) =>
+  new Intl.DateTimeFormat("nl-NL", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }).format(new Date(iso));
+const filledLabel = (iso: string) =>
+  new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }).format(new Date(iso));
+
+function SundayAnswers({ rows }: { rows: FeedbackListRow[] }) {
+  const first = rows[0]!;
+  const venues = [...new Set(rows.map((r) => r.venue).filter(Boolean))].join(", ");
   return (
-    <tr className="border-b border-border-subtle/50 align-top last:border-0">
-      <td className="px-4 py-3 whitespace-nowrap">
-        <Link href={adminPath(`/events/${r.eventId}/guests?tab=feedback`)} className="text-wine hover:text-burgundy hover:underline">
-          {r.city} {day}
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+        <Link
+          href={adminPath(`/events/${first.eventId}/guests?tab=feedback`)}
+          className="text-xs font-semibold uppercase tracking-[0.1em] text-wine hover:text-burgundy hover:underline"
+        >
+          {first.city} · {dayLabel(first.startsAt)}
+          {venues ? ` · ${venues}` : ""}
         </Link>
-        <p className="text-xs text-wine/50">
-          {r.venue ?? "-"}
-          {r.group !== null ? ` · groep ${r.group}` : ""}
-        </p>
-      </td>
-      <td className="px-4 py-3">
-        <div className="flex items-start gap-2.5">
-          <GuestAvatar name={r.name} photoUrl={r.photoUrl} />
-          <div className="min-w-0">
+        <span className="text-xs text-wine/50">
+          {rows.length} {rows.length === 1 ? "antwoord" : "antwoorden"}
+        </span>
+      </div>
+      <ul className="mt-2 divide-y divide-border-subtle/70 overflow-hidden rounded-xl border border-border-subtle bg-beige/60">
+        {rows.map((r) => (
+          <AnswerCard key={r.bookingId} r={r} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Chips({ items }: { items: string[] }) {
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {items.map((t) => (
+        <span key={t} className="rounded-full border border-wine/10 bg-cream px-2.5 py-0.5 text-xs text-wine/80">
+          {t}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function AnswerCard({ r }: { r: FeedbackListRow }) {
+  const sub = [r.group !== null ? `groep ${r.group}` : null, sundayNumberLabel(r.sundayNumber)].filter(Boolean).join(" · ");
+  const hasLiked = r.liked.length > 0 || Boolean(r.highlight);
+  const hasBetter = r.disliked.length > 0 || Boolean(r.improve);
+  return (
+    <li className="flex gap-3 px-4 py-4 sm:px-5">
+      <GuestAvatar name={r.name} photoUrl={r.photoUrl} size={36} />
+      <div className="min-w-0 flex-1 space-y-2 text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+          <p>
             {r.customerId ? (
-              <Link href={adminPath(`/customers/${r.customerId}`)} className="font-medium text-wine hover:text-burgundy hover:underline">
+              <Link href={adminPath(`/customers/${r.customerId}`)} className="font-semibold text-wine hover:text-burgundy hover:underline">
                 {r.name}
               </Link>
             ) : (
-              <span className="font-medium text-wine">{r.name}</span>
+              <span className="font-semibold text-wine">{r.name}</span>
             )}
-            {sundayNumberLabel(r.sundayNumber) ? <p className="text-xs text-wine/50">{sundayNumberLabel(r.sundayNumber)}</p> : null}
-            {r.reported ? <p className="mt-0.5 text-xs font-semibold text-red-800">Melding</p> : null}
-          </div>
+            {sub ? <span className="text-wine/50"> · {sub}</span> : null}
+            {r.reported ? <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-800">Melding</span> : null}
+          </p>
+          <p className="text-xs text-wine/50">
+            {r.filledAt ? filledLabel(r.filledAt) : "-"}
+            {r.filledPartly ? " · niet afgerond" : ""}
+          </p>
         </div>
-      </td>
-      <td className="px-4 py-3 whitespace-nowrap text-wine/70">
-        {r.filledAt
-          ? new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }).format(new Date(r.filledAt))
-          : "-"}
-        {r.filledPartly ? <p className="text-xs text-wine/45">niet afgerond</p> : null}
-      </td>
-      <td className="px-4 py-3">
-        <Mood mood={r.mood} />
-      </td>
-      <td className="px-4 py-3">
-        {r.venueRating ? <Stars n={r.venueRating} /> : <Mood mood={r.venueMood} venue />}
-      </td>
-      <td className="px-4 py-3 text-wine/80">{r.wants.length ? r.wants.join(", ") : <span className="text-wine/35">-</span>}</td>
-      <td className="max-w-[260px] px-4 py-3 text-wine/80">
-        {r.liked.join(", ")}
-        {r.highlight ? <p className="mt-1 text-xs italic text-wine/65">&ldquo;{r.highlight}&rdquo;</p> : null}
-        {!r.liked.length && !r.highlight ? <span className="text-wine/35">-</span> : null}
-      </td>
-      <td className="max-w-[260px] px-4 py-3 text-wine/80">
-        {r.disliked.join(", ")}
-        {r.improve ? <p className="mt-1 text-xs italic text-wine/65">&ldquo;{r.improve}&rdquo;</p> : null}
-        {!r.disliked.length && !r.improve ? <span className="text-wine/35">-</span> : null}
-      </td>
-      <td className="px-4 py-3 whitespace-nowrap">
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-wine/80">
+          <Mood mood={r.mood} />
+          {r.venueRating ? <Stars n={r.venueRating} /> : r.venueMood ? <Mood mood={r.venueMood} venue /> : null}
+          {r.wants.length ? (
+            <span>
+              <span className="text-wine/50">Wil terugzien </span>
+              {r.wants.join(", ")}
+            </span>
+          ) : null}
+        </div>
+
+        {hasLiked ? (
+          <div className="grid gap-1.5 sm:grid-cols-[4.5rem_1fr]">
+            <span className="text-xs font-medium uppercase tracking-[0.06em] text-wine/45 sm:pt-1">Leuk</span>
+            <div className="space-y-1">
+              {r.liked.length ? <Chips items={r.liked} /> : null}
+              {r.highlight ? <p className="italic text-wine/70">&ldquo;{r.highlight}&rdquo;</p> : null}
+            </div>
+          </div>
+        ) : null}
+
+        {hasBetter ? (
+          <div className="grid gap-1.5 sm:grid-cols-[4.5rem_1fr]">
+            <span className="text-xs font-medium uppercase tracking-[0.06em] text-wine/45 sm:pt-1">Beter</span>
+            <div className="space-y-1">
+              {r.disliked.length ? <Chips items={r.disliked} /> : null}
+              {r.improve ? <p className="italic text-wine/70">&ldquo;{r.improve}&rdquo;</p> : null}
+            </div>
+          </div>
+        ) : null}
+
         {r.next ? (
-          <>
-            <p className="font-medium text-wine">
-              {new Intl.DateTimeFormat("nl-NL", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }).format(new Date(r.next.startsAt))}
-              <span className="font-normal text-wine/60"> · {r.next.city}</span>
-            </p>
-            {nextLabel(r.next) ? <p className="text-xs text-wine/50">{nextLabel(r.next)}</p> : null}
-          </>
-        ) : (
-          <span className="text-wine/35">-</span>
-        )}
-      </td>
-    </tr>
+          <p className="text-wine/70">
+            <span className="text-wine/50">Komt terug </span>
+            {dayLabel(r.next.startsAt)} · {r.next.city}
+            {nextLabel(r.next) ? <span className="text-wine/50"> · {nextLabel(r.next)}</span> : null}
+          </p>
+        ) : null}
+      </div>
+    </li>
   );
 }

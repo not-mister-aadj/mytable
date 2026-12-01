@@ -114,8 +114,14 @@ function emptyScore(): Score {
   return { sundays: 0, guests: 0, lateCancels: 0, noShows: 0, mailed: 0, answered: 0, promoters: 0, detractors: 0, venueRated: 0, venueStars: 0, picked: 0, mutual: 0, rebookBase: 0, rebooked: 0, rebookOpen: 0, reports: 0 };
 }
 
-export async function loadFeedbackOverview(period: FeedbackPeriod, city: string | null, now = new Date()): Promise<FeedbackOverview> {
-  const since = period === "all" ? new Date(0) : new Date(now.getTime() - Number(period) * 86_400_000);
+/** period: days back from now, or a from/until window (until capped at now). */
+export async function loadFeedbackOverview(
+  period: FeedbackPeriod | { since: Date; until: Date },
+  city: string | null,
+  now = new Date(),
+): Promise<FeedbackOverview> {
+  const since = typeof period === "object" ? period.since : period === "all" ? new Date(0) : new Date(now.getTime() - Number(period) * 86_400_000);
+  const until = typeof period === "object" && period.until < now ? period.until : now;
   const rows = await getDb().execute<VisitRow>(sql`
     select b.id as booking_id, b.email, b.customer_name as name, c.id as customer_id, e.id as event_id, e.starts_at, e.city,
       coalesce(fv.name, gv.name, (select v.name from event_venues ev join venues v on v.id = ev.venue_id where ev.event_id = e.id order by ev.position limit 1)) as venue,
@@ -147,7 +153,7 @@ export async function loadFeedbackOverview(period: FeedbackPeriod, city: string 
     left join venues gv on gv.id = g.venue_id
     where b.payment_status = 'paid' and b.lifecycle_status = 'active'
       and e.experience_type in (${SUNDAY_SOCIAL_TYPE}, ${JOUW_TAFEL_TYPE})
-      and e.starts_at < ${now.toISOString()}::timestamptz and e.starts_at >= ${since.toISOString()}::timestamptz
+      and e.starts_at < ${until.toISOString()}::timestamptz and e.starts_at >= ${since.toISOString()}::timestamptz
     order by e.starts_at desc, b.customer_name`);
 
   const cities = [...new Set(rows.map((r) => r.city))].sort();

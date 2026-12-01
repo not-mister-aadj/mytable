@@ -1,0 +1,282 @@
+import Link from "next/link";
+import { adminPath } from "@/lib/admin-url";
+import { GuestAvatar } from "@/components/admin/GuestAvatar";
+import { sundayNumberLabel } from "@/lib/admin/sunday-number-label";
+import { avgStars, nps, type FeedbackListRow, type FeedbackOverview, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
+
+/** Cijfers, tab Feedback: how we score after a Sunday in the chosen range:
+ * in total, per city, per bar, and every answer. */
+const MOOD: Record<string, { label: string; dot: string }> = {
+  great: { label: "Geweldig", dot: "bg-[#1f9d55]" },
+  good: { label: "Leuk", dot: "bg-[#8cc795]" },
+  meh: { label: "Matig", dot: "bg-[#e9a2a2]" },
+  bad: { label: "Niet leuk", dot: "bg-[#d64550]" },
+};
+
+const VENUE_LABEL: Record<string, string> = { great: "Hier wil ik terug", good: "Fijne plek", meh: "Gaat wel", bad: "Niet mijn plek" };
+
+const pct = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 100)}%` : "-");
+const npsLabel = (n: number | null) => (n === null ? "-" : n > 0 ? `+${n}` : String(n));
+const starsLabel = (n: number | null) => (n === null ? "-" : `${n.toFixed(1).replace(".", ",")} ★`);
+
+const card = "rounded-xl border border-border-subtle bg-beige/60";
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className={`${card} flex min-w-0 flex-col gap-1 p-4`}>
+      <p className="text-xs font-medium text-wine/55">{label}</p>
+      <p className="font-serif text-3xl leading-tight tabular-nums text-burgundy">{value}</p>
+      {sub ? <p className="text-xs text-wine/70">{sub}</p> : null}
+    </div>
+  );
+}
+
+export function FeedbackTab({ data, stad, cityHref }: { data: FeedbackOverview; stad: string | null; cityHref: (city: string | null) => string }) {
+  const t = data.total;
+  return (
+    <div className="space-y-8">
+      <div className="no-print flex flex-wrap gap-2 text-sm">
+        <Pill href={cityHref(null)} on={!stad}>
+          Alle steden
+        </Pill>
+        {data.cities.map((c) => (
+          <Pill key={c} href={cityHref(c)} on={c === stad}>
+            {c}
+          </Pill>
+        ))}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="Gezelschap NPS" value={npsLabel(nps(t))} />
+        <Stat label="Bar" value={starsLabel(avgStars(t))} />
+        <Stat label="Klik" value={pct(t.picked, t.answered)} sub={`${t.mutual} wederzijds`} />
+        <Stat label="Respons" value={pct(t.answered, t.mailed)} sub={`${t.answered} van ${t.mailed}`} />
+      </div>
+
+      <ScoreTable title="Per stad" first="Stad" rows={data.perCity.map((s) => ({ key: s.city, label: s.city, ...s }))} />
+      <ScoreTable
+        title="Per bar"
+        first="Bar"
+        rows={data.perVenue.map((s) => ({ key: `${s.venue}|${s.city}`, label: s.venue, sub: s.city, ...s }))}
+      />
+
+      <section>
+        <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-wine/45">Alle antwoorden · {data.rows.length}</h2>
+        <div className="mt-3 space-y-6">
+          {groupBySunday(data.rows).map((g) => (
+            <SundayAnswers key={g.eventId} rows={g.rows} />
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Pill({ href, on, children }: { href: string; on: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className={`rounded-full px-3 py-1 ${on ? "bg-burgundy text-cream" : "border border-border-subtle bg-cream text-wine hover:border-burgundy/30"}`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function ScoreTable({ title, first, rows }: { title: string; first: string; rows: (Score & { key: string; label: string; sub?: string })[] }) {
+  return (
+    <section>
+      <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-wine/45">{title}</h2>
+      <div className="mt-3 overflow-x-auto rounded-xl border border-border-subtle bg-beige/60">
+        <table className="w-full min-w-[760px] text-left text-sm">
+          <thead>
+            <tr className="border-b border-border-subtle text-xs uppercase tracking-[0.06em] text-wine/50">
+              <th className="px-4 py-2.5">{first}</th>
+              <th className="px-4 py-2.5 text-right">Zondagen</th>
+              <th className="px-4 py-2.5 text-right">Gasten</th>
+              <th className="px-4 py-2.5 text-right">Afgezegd</th>
+              <th className="px-4 py-2.5 text-right">Niet gekomen</th>
+              <th className="px-4 py-2.5 text-right">Respons</th>
+              <th className="px-4 py-2.5 text-right">Gezelschap NPS</th>
+              <th className="px-4 py-2.5 text-right">Bar</th>
+              <th className="px-4 py-2.5 text-right">Klik</th>
+              <th className="px-4 py-2.5 text-right">Komt terug</th>
+              <th className="px-4 py-2.5 text-right">Meldingen</th>
+            </tr>
+          </thead>
+          <tbody className="tabular-nums whitespace-nowrap">
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={11} className="px-4 py-4 text-wine/55">
+                  –
+                </td>
+              </tr>
+            ) : null}
+            {rows.map((s) => (
+              <tr key={s.key} className="border-b border-border-subtle/50 last:border-0">
+                <td className="px-4 py-2.5 font-medium text-wine">
+                  {s.label}
+                  {s.sub ? <span className="font-normal text-wine/50"> · {s.sub}</span> : null}
+                </td>
+                <td className="px-4 py-2.5 text-right text-wine/70">{s.sundays}</td>
+                <td className="px-4 py-2.5 text-right text-wine/70">{s.guests}</td>
+                <td className={`px-4 py-2.5 text-right ${s.lateCancels > 0 ? "text-wine/80" : "text-wine/40"}`}>{s.lateCancels}</td>
+                <td className={`px-4 py-2.5 text-right ${s.noShows > 0 ? "font-semibold text-amber-800" : "text-wine/40"}`}>{s.noShows}</td>
+                <td className="px-4 py-2.5 text-right">{pct(s.answered, s.mailed)}</td>
+                <td className="px-4 py-2.5 text-right">
+                  {npsLabel(nps(s))}
+                </td>
+                <td className="px-4 py-2.5 text-right">{starsLabel(avgStars(s))}</td>
+                <td className="px-4 py-2.5 text-right">{pct(s.picked, s.answered)}</td>
+                <td className="px-4 py-2.5 text-right">{pct(s.rebooked, s.rebookBase)}</td>
+                <td className={`px-4 py-2.5 text-right ${s.reports > 0 ? "font-semibold text-red-800" : "text-wine/40"}`}>{s.reports}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Stars({ n }: { n: number }) {
+  return (
+    <span className="whitespace-nowrap tracking-wide" aria-label={`${n} van 5`}>
+      <span className="text-gold">{"★".repeat(n)}</span>
+      <span className="text-wine/20">{"★".repeat(5 - n)}</span>
+    </span>
+  );
+}
+
+function Mood({ mood, venue }: { mood: string | null; venue?: boolean }) {
+  if (!mood) return <span className="text-wine/35">-</span>;
+  const m = MOOD[mood];
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span className={`h-2 w-2 rounded-full ${m?.dot ?? "bg-wine/30"}`} />
+      {(venue ? VENUE_LABEL[mood] : m?.label) ?? mood}
+    </span>
+  );
+}
+
+const nextLabel = (n: NextBooking) =>
+  [n.how === "member" ? "lid" : n.how === "free" ? "gratis plek" : null, n.early ? "al eerder geboekt" : null].filter(Boolean).join(" · ");
+
+/** The answers per Sunday, newest Sunday first, in the order they came. */
+function groupBySunday(rows: FeedbackListRow[]): { eventId: string; rows: FeedbackListRow[] }[] {
+  const groups = new Map<string, FeedbackListRow[]>();
+  for (const r of rows) groups.set(r.eventId, [...(groups.get(r.eventId) ?? []), r]);
+  return [...groups].map(([eventId, list]) => ({ eventId, rows: list }));
+}
+
+const dayLabel = (iso: string) =>
+  new Intl.DateTimeFormat("nl-NL", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }).format(new Date(iso));
+const filledLabel = (iso: string) =>
+  new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }).format(new Date(iso));
+
+function SundayAnswers({ rows }: { rows: FeedbackListRow[] }) {
+  const first = rows[0]!;
+  const venues = [...new Set(rows.map((r) => r.venue).filter(Boolean))].join(", ");
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+        <Link
+          href={adminPath(`/events/${first.eventId}/guests?tab=feedback`)}
+          className="text-xs font-semibold uppercase tracking-[0.1em] text-wine hover:text-burgundy hover:underline"
+        >
+          {first.city} · {dayLabel(first.startsAt)}
+          {venues ? ` · ${venues}` : ""}
+        </Link>
+        <span className="text-xs text-wine/50">
+          {rows.length} {rows.length === 1 ? "antwoord" : "antwoorden"}
+        </span>
+      </div>
+      <ul className="mt-2 divide-y divide-border-subtle/70 overflow-hidden rounded-xl border border-border-subtle bg-beige/60">
+        {rows.map((r) => (
+          <AnswerCard key={r.bookingId} r={r} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Chips({ items }: { items: string[] }) {
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {items.map((t) => (
+        <span key={t} className="rounded-full border border-wine/10 bg-cream px-2.5 py-0.5 text-xs text-wine/80">
+          {t}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function AnswerCard({ r }: { r: FeedbackListRow }) {
+  const sub = [r.group !== null ? `groep ${r.group}` : null, sundayNumberLabel(r.sundayNumber)].filter(Boolean).join(" · ");
+  const hasLiked = r.liked.length > 0 || Boolean(r.highlight);
+  const hasBetter = r.disliked.length > 0 || Boolean(r.improve);
+  return (
+    <li className="flex gap-3 px-4 py-4 sm:px-5">
+      <GuestAvatar name={r.name} photoUrl={r.photoUrl} size={36} />
+      <div className="min-w-0 flex-1 space-y-2 text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+          <p>
+            {r.customerId ? (
+              <Link href={adminPath(`/customers/${r.customerId}`)} className="font-semibold text-wine hover:text-burgundy hover:underline">
+                {r.name}
+              </Link>
+            ) : (
+              <span className="font-semibold text-wine">{r.name}</span>
+            )}
+            {sub ? <span className="text-wine/50"> · {sub}</span> : null}
+            {r.reported ? <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-800">Melding</span> : null}
+          </p>
+          <p className="text-xs text-wine/50">
+            {r.filledAt ? filledLabel(r.filledAt) : "-"}
+            {r.filledPartly ? " · niet afgerond" : ""}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-wine/80">
+          <Mood mood={r.mood} />
+          {r.venueRating ? <Stars n={r.venueRating} /> : r.venueMood ? <Mood mood={r.venueMood} venue /> : null}
+          {r.wants.length ? (
+            <span>
+              <span className="text-wine/50">Wil terugzien </span>
+              {r.wants.join(", ")}
+            </span>
+          ) : null}
+        </div>
+
+        {hasLiked ? (
+          <div className="grid gap-1.5 sm:grid-cols-[4.5rem_1fr]">
+            <span className="text-xs font-medium uppercase tracking-[0.06em] text-wine/45 sm:pt-1">Leuk</span>
+            <div className="space-y-1">
+              {r.liked.length ? <Chips items={r.liked} /> : null}
+              {r.highlight ? <p className="italic text-wine/70">&ldquo;{r.highlight}&rdquo;</p> : null}
+            </div>
+          </div>
+        ) : null}
+
+        {hasBetter ? (
+          <div className="grid gap-1.5 sm:grid-cols-[4.5rem_1fr]">
+            <span className="text-xs font-medium uppercase tracking-[0.06em] text-wine/45 sm:pt-1">Beter</span>
+            <div className="space-y-1">
+              {r.disliked.length ? <Chips items={r.disliked} /> : null}
+              {r.improve ? <p className="italic text-wine/70">&ldquo;{r.improve}&rdquo;</p> : null}
+            </div>
+          </div>
+        ) : null}
+
+        {r.next ? (
+          <p className="text-wine/70">
+            <span className="text-wine/50">Komt terug </span>
+            {dayLabel(r.next.startsAt)} · {r.next.city}
+            {nextLabel(r.next) ? <span className="text-wine/50"> · {nextLabel(r.next)}</span> : null}
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
+}

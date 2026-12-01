@@ -95,7 +95,7 @@ export async function loadTableHistory(): Promise<TableHistory> {
     where b.miss_waived_at is null
       and e.experience_type in (${SUNDAY_SOCIAL_TYPE}, ${JOUW_TAFEL_TYPE})
       and (b.no_show_at is not null
-        or (b.membership_id is null and b.cancelled_late_at >= ${sql.raw(MISS_CANCEL_FROM_SQL)})))`);
+        or (b.membership_id is null and b.cancelled_late_at >= ${sql.raw(MISS_CANCEL_FROM_SQL)}))`);
 
   const people: TableHistory = new Map();
   const person = (email: string, name: string | null) => {

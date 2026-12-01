@@ -38,6 +38,7 @@ const RULES: Array<[RegExp, string]> = [
   [/(inlogcode|login code|sign-in code|Je code voor MyTable)/i, "Inlogcode"],
   [/^(tafels? reserveren|Reservering zondag)/i, "Venue"],
   [/(Je staat op de lijst|You're on the list|Welkom bij Sunday Social|Welcome to Sunday Social)/i, "Wachtlijst"],
+  [/^(Je bent bijna klaar|You're almost done)/i, "Quiz afmaken"],
   [/(Welkom aan tafel|Welcome to the table)/i, "Welkom"],
   [/(Welkom bij MyTable|Welcome to MyTable)/i, "Welkom"],
   [/(Welkom als (club member|lid)|you are a (club )?member)/i, "Lid geworden"],

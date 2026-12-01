@@ -51,6 +51,7 @@ export const MAIL_CATALOG: CatalogMail[] = [
 
   { kind: "Wachtlijst", title: "Welkom op de wachtlijst", goal: "groei", when: "Direct na aanmelden", auto: true, to: "Wachtlijst" },
   { kind: "Welkom", title: "Welkom na de quiz", goal: "groei", when: "15 min na de quiz", auto: true, to: "Nieuw account zonder boeking" },
+  { kind: "Quiz afmaken", title: "Herinnering: aanmelding afmaken", goal: "groei", when: "24 uur na een onafgemaakte quiz, 10:00 tot 20:00", auto: true, to: "Account zonder afgemaakte quiz of boeking" },
   { kind: "Uitnodiging", title: "Uitnodiging voor een zondag", goal: "groei", when: "Ongeveer 1 per maand, op het eigen aanmeldmoment", auto: true, to: "Wie een stad volgt", managePath: "/invites" },
   { kind: "Bekende gezichten", title: "Uitnodiging: bekenden komen ook", goal: "groei", when: "1 uur na de boeking van een bekende", auto: true, to: "Wie elkaar wil terugzien", managePath: "/invites" },
   { kind: "Nog uitnodigingen?", title: "Wil je uitnodigingen blijven krijgen?", goal: "groei", when: "Na 5 genegeerde uitnodigingen", auto: true, to: "Wie niet reageert", managePath: "/invites" },

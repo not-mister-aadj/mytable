@@ -3,6 +3,7 @@ import { isDbConfigured } from "@/db/index";
 import { sendAbandonedWaitlistWelcomeEmails } from "@/lib/email/send-abandoned-waitlist-welcome-emails";
 import { sendAccountWelcomeEmails, sendGuestWelcomeEmails } from "@/lib/email/send-account-welcome-emails";
 import { isEmailConfigured } from "@/lib/email/resend";
+import { sendQuizReminderEmails } from "@/lib/email/send-quiz-reminder-emails";
 
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET?.trim();
@@ -39,6 +40,14 @@ export async function GET(request: Request) {
     console.error("[cron] guest welcome emails failed", error);
     return [];
   });
+  // An account that stopped halfway through the quiz: one reminder a day later.
+  const reminders = await sendQuizReminderEmails().catch((error: unknown) => {
+    console.error("[cron] quiz reminder emails failed", error);
+    return [];
+  });
+  if (reminders.length > 0) {
+    console.info(`[cron] quiz reminder emails: ${reminders.filter((r) => r.ok).length} ok of ${reminders.length}`);
+  }
   const accounts = [...accountRuns, ...guestRuns];
   if (accounts.length > 0) {
     console.info(`[cron] account welcome emails: ${accounts.filter((r) => r.ok).length} ok of ${accounts.length}`);
@@ -53,5 +62,6 @@ export async function GET(request: Request) {
       skipped: accounts.filter((r) => r.variant === "skipped").length,
       failed: accounts.filter((r) => !r.ok).length,
     },
+    quizReminders: { sent: reminders.filter((r) => r.ok).length, failed: reminders.filter((r) => !r.ok).length },
   });
 }

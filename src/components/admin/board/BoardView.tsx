@@ -134,20 +134,22 @@ function RateRows({ rows }: { rows: { label: string; rate: number | null; detail
 
 function ShareBar({ title, shares }: { title: string; shares: Share[] }) {
   const total = shares.reduce((s, x) => s + x.count, 0);
-  const tones = ["bg-burgundy", "bg-burgundy/70", "bg-burgundy/45", "bg-burgundy/25", "bg-wine/10"];
+  const tones = ["bg-burgundy", "bg-burgundy/75", "bg-burgundy/55", "bg-burgundy/40", "bg-burgundy/25", "bg-burgundy/15"];
+  // "Onbekend" is always the faintest.
+  const tone = (s: Share, i: number) => (s.label === "Onbekend" ? "bg-wine/10" : tones[i % tones.length]);
   return (
     <div className={`${card} p-4`}>
       <p className="text-sm font-medium text-wine">{title}</p>
       <div className="mt-3 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-wine/5">
         {shares.map((s, i) =>
-          s.count > 0 ? <div key={s.label} className={tones[i % tones.length]} style={{ width: `${(s.count / Math.max(1, total)) * 100}%` }} /> : null,
+          s.count > 0 ? <div key={s.label} className={tone(s, i)} style={{ width: `${(s.count / Math.max(1, total)) * 100}%` }} /> : null,
         )}
       </div>
       <ul className="mt-3 space-y-1 text-sm">
         {shares.map((s, i) => (
           <li key={s.label} className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-wine/75">
-              <span className={`h-2 w-2 rounded-full ${tones[i % tones.length]}`} />
+              <span className={`h-2 w-2 rounded-full ${tone(s, i)}`} />
               {s.label}
             </span>
             <span className="tabular-nums text-wine">
@@ -684,12 +686,26 @@ function GuestsTab({ data, when }: { data: BoardData; when: string }) {
         ) : null}
       </Section>
 
-      <Section title="Wie is onze gast?" aside={<span className="text-xs text-wine/55">boekingen in {rangeTitle(data.range)}</span>}>
+      <Section
+        title="Wie is onze gast?"
+        aside={
+          <span className="text-xs text-wine/55">
+            {data.guests.people} gasten die boekten in {rangeTitle(data.range)}
+          </span>
+        }
+      >
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ShareBar title="Geslacht" shares={data.guests.gender} />
           <ShareBar title="Leeftijd" shares={data.guests.age} />
           <ShareBar title="Komt" shares={data.guests.company} />
-          <ShareBar title="Taal aan tafel" shares={data.guests.language} />
           <ShareBar title="Nieuw of terug" shares={data.guests.newVsReturning} />
+          <ShareBar title="Waarom ze komen" shares={data.guests.why} />
+          <ShareBar title="Hoe ze ons vonden" shares={data.guests.heardFrom} />
+          <ShareBar title="Taal aan tafel" shares={data.guests.language} />
+          <ShareBar title="Tafel" shares={data.guests.tableType} />
+          <ShareBar title="Wijn" shares={data.guests.wine} />
+          <ShareBar title="Aan tafel" shares={data.guests.conversation} />
+          <ShareBar title="Dieetwensen" shares={data.guests.dietary} />
         </div>
       </Section>
 

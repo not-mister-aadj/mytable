@@ -3,12 +3,6 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  CONCEPT_FILTER_OPTIONS,
-  ConceptBadge,
-  matchesConceptFilter,
-  type ConceptFilter,
-} from "@/components/admin/ConceptBadge";
 import type {
   AdminCustomerListRow,
   AdminCustomersPageData,
@@ -39,56 +33,36 @@ const CustomerCampaignPanel = dynamic(() =>
 /** Rows shown at first and added per step while scrolling. */
 const PAGE_SIZE = 50;
 
-type FilterKey =
-  | "all"
-  | "paying"
-  | "repeat"
-  | "failed_payments";
+/** Who: one choice at a time, with its count. */
+type Segment = "all" | "guests" | "repeat" | "members" | "waitlist" | "failed" | "missed";
 
-type BuyerFilter = "all" | "buyers" | "waitlist_only";
+const SEGMENTS: { key: Segment; label: string; test: (row: AdminCustomerListRow) => boolean }[] = [
+  { key: "all", label: "Iedereen", test: () => true },
+  { key: "guests", label: "Gasten", test: (r) => r.isBuyer },
+  { key: "repeat", label: "Terugkerend", test: (r) => r.paidBookingsCount >= 2 },
+  { key: "members", label: "Club members", test: (r) => r.member !== null },
+  { key: "waitlist", label: "Alleen wachtlijst", test: (r) => !r.isBuyer },
+  { key: "failed", label: "Betaling mislukt", test: (r) => r.failedPaymentsCount > 0 && !r.isBuyer },
+  { key: "missed", label: "Gemist of laat afgezegd", test: (r) => r.noShows > 0 || r.lateCancels > 0 },
+];
 
-type SortKey =
-  | "name"
-  | "email"
-  | "city"
-  | "memberSince"
-  | "firstBookingAt"
-  | "bookings"
-  | "seats"
-  | "spent"
-  | "lastBookingAt"
-  | "noShows"
-  | "lateCancels"
-  | "status";
+/** City filter value for everyone outside the cities with a Sunday coming up. */
+const OTHER_CITIES = "__other";
+
+type SortKey = "name" | "city" | "memberSince" | "bookings" | "spent" | "lastBookingAt" | "status";
 
 type SortDir = "asc" | "desc";
 
 /** Filter value for "question not answered" on the waitlist answer filters. */
 const NOT_ANSWERED = "__none";
 
-const STATUS_FILTER_LABELS: Record<Exclude<FilterKey, "all">, string> = {
-  paying: "Betalend",
-  repeat: "Terugkerend",
-  failed_payments: "Betalingsprobleem",
-};
-
-const BUYER_FILTER_LABELS: Record<Exclude<BuyerFilter, "all">, string> = {
-  buyers: "Koper",
-  waitlist_only: "Alleen wachtlijst",
-};
-
-const COLUMNS: { key: SortKey; label: string; defaultDir: SortDir }[] = [
-  { key: "name", label: "Klant", defaultDir: "asc" },
-  { key: "email", label: "E-mail", defaultDir: "asc" },
+const COLUMNS: { key: SortKey; label: string; defaultDir: SortDir; align?: "right" }[] = [
+  { key: "name", label: "Gast", defaultDir: "asc" },
   { key: "city", label: "Stad", defaultDir: "asc" },
-  { key: "memberSince", label: "Lid sinds", defaultDir: "desc" },
-  { key: "firstBookingAt", label: "Eerste aankoop", defaultDir: "desc" },
-  { key: "bookings", label: "Boekingen", defaultDir: "desc" },
-  { key: "seats", label: "Plekken", defaultDir: "desc" },
-  { key: "spent", label: "Totaal besteed", defaultDir: "desc" },
+  { key: "memberSince", label: "Aangemeld", defaultDir: "desc" },
+  { key: "bookings", label: "Boekingen", defaultDir: "desc", align: "right" },
+  { key: "spent", label: "Besteed", defaultDir: "desc", align: "right" },
   { key: "lastBookingAt", label: "Laatste boeking", defaultDir: "desc" },
-  { key: "noShows", label: "Niet gekomen", defaultDir: "desc" },
-  { key: "lateCancels", label: "Laat afgezegd", defaultDir: "desc" },
   { key: "status", label: "Status", defaultDir: "asc" },
 ];
 
@@ -96,26 +70,16 @@ function sortValue(row: AdminCustomerListRow, key: SortKey): string | number | n
   switch (key) {
     case "name":
       return row.displayName.toLowerCase();
-    case "email":
-      return row.email.toLowerCase();
     case "city":
       return row.city?.toLowerCase() ?? null;
     case "memberSince":
       return new Date(row.memberSince).getTime();
-    case "firstBookingAt":
-      return row.firstBookingAt ? new Date(row.firstBookingAt).getTime() : null;
     case "bookings":
       return row.paidBookingsCount;
-    case "seats":
-      return row.totalSeatsBooked;
     case "spent":
       return row.totalSpentCents;
     case "lastBookingAt":
       return row.lastBookingAt ? new Date(row.lastBookingAt).getTime() : null;
-    case "noShows":
-      return row.noShows;
-    case "lateCancels":
-      return row.lateCancels;
     case "status":
       return row.statusLabel.toLowerCase();
   }
@@ -141,7 +105,7 @@ function compareRows(
 }
 
 function formatDate(iso: string | null) {
-  if (!iso) return "-";
+  if (!iso) return "–";
   return new Intl.DateTimeFormat("nl-NL", {
     day: "numeric",
     month: "short",
@@ -214,19 +178,21 @@ function AnswerSelect({
   );
 }
 
+
+const quietButton =
+  "inline-flex items-center gap-2 rounded-full border border-border-subtle bg-cream px-4 py-2 text-sm font-medium text-wine transition hover:border-burgundy/40 hover:text-burgundy disabled:opacity-50";
+
 export function CustomersView({ data }: { data: AdminCustomersPageData }) {
   const [search, setSearch] = useState("");
+  const [segment, setSegment] = useState<Segment>("all");
   const [cityFilter, setCityFilter] = useState("all");
-  const [eventTypeFilter, setEventTypeFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<FilterKey>("all");
-  const [buyerFilter, setBuyerFilter] = useState<BuyerFilter>("all");
-  const [conceptFilter, setConceptFilter] = useState<ConceptFilter>("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [ageFilter, setAgeFilter] = useState("all");
   const [genderFilter, setGenderFilter] = useState("all");
   const [languageFilter, setLanguageFilter] = useState("all");
   const [budgetFilter, setBudgetFilter] = useState("all");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("memberSince");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [chartsOpen, setChartsOpen] = useState(false);
@@ -234,45 +200,25 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
   // Stays mounted after the first open, so a running send keeps its progress.
   const [mailUsed, setMailUsed] = useState(false);
 
-  const filtered = useMemo(() => {
+  const active = useMemo(() => new Set(data.activeCities), [data.activeCities]);
+  const otherCities = data.cities.filter((c) => !active.has(c));
+
+  // Every filter except the segment, so each segment can show its count.
+  const base = useMemo(() => {
     const q = search.trim().toLowerCase();
     const fromTime = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : null;
     const toTime = toDate ? new Date(`${toDate}T23:59:59.999`).getTime() : null;
-
     return data.customers.filter((row) => {
-      if (cityFilter !== "all" && row.city !== cityFilter) return false;
-      if (
-        eventTypeFilter !== "all" &&
-        row.favoriteEventType !== eventTypeFilter
-      ) {
-        return false;
-      }
-
-      if (statusFilter === "paying" && row.paidBookingsCount === 0) return false;
-      if (statusFilter === "repeat" && row.paidBookingsCount < 2) return false;
-      if (statusFilter === "failed_payments" && row.failedPaymentsCount === 0) {
-        return false;
-      }
-
-      if (
-        conceptFilter !== "all" &&
-        (!row.signupConcept || !matchesConceptFilter(conceptFilter, row.signupConcept, row.hasAccount))
-      ) {
-        return false;
-      }
-
-      if (buyerFilter === "buyers" && !row.isBuyer) return false;
-      if (buyerFilter === "waitlist_only" && row.isBuyer) return false;
-
+      if (cityFilter === OTHER_CITIES) {
+        if (row.city !== null && active.has(row.city)) return false;
+      } else if (cityFilter !== "all" && row.city !== cityFilter) return false;
       const memberSince = new Date(row.memberSince).getTime();
       if (fromTime !== null && memberSince < fromTime) return false;
       if (toTime !== null && memberSince > toTime) return false;
-
       if (!matchesAnswer(ageFilter, row.ageRange)) return false;
       if (!matchesAnswer(genderFilter, row.gender)) return false;
       if (!matchesAnswer(languageFilter, row.waitlistLanguage)) return false;
       if (!matchesAnswer(budgetFilter, row.ticketBudget)) return false;
-
       if (!q) return true;
       return (
         row.email.toLowerCase().includes(q) ||
@@ -280,21 +226,10 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
         (row.city?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [
-    data.customers,
-    search,
-    cityFilter,
-    eventTypeFilter,
-    statusFilter,
-    buyerFilter,
-    conceptFilter,
-    fromDate,
-    toDate,
-    ageFilter,
-    genderFilter,
-    languageFilter,
-    budgetFilter,
-  ]);
+  }, [data.customers, active, search, cityFilter, fromDate, toDate, ageFilter, genderFilter, languageFilter, budgetFilter]);
+
+  const counts = useMemo(() => new Map(SEGMENTS.map((g) => [g.key, base.filter(g.test).length])), [base]);
+  const filtered = useMemo(() => base.filter(SEGMENTS.find((g) => g.key === segment)!.test), [base, segment]);
 
   const sorted = useMemo(
     () => [...filtered].sort((a, b) => compareRows(a, b, sortKey, sortDir)),
@@ -336,90 +271,24 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
   }
 
   const chips: { key: string; label: string; clear: () => void }[] = [];
-  if (search.trim()) {
-    chips.push({ key: "search", label: `Zoek: ${search.trim()}`, clear: () => setSearch("") });
-  }
-  if (buyerFilter !== "all") {
-    chips.push({
-      key: "buyer",
-      label: BUYER_FILTER_LABELS[buyerFilter],
-      clear: () => setBuyerFilter("all"),
-    });
-  }
-  if (conceptFilter !== "all") {
-    chips.push({
-      key: "concept",
-      label: `Concept: ${CONCEPT_FILTER_OPTIONS.find((o) => o.value === conceptFilter)?.label ?? conceptFilter}`,
-      clear: () => setConceptFilter("all"),
-    });
-  }
-  if (statusFilter !== "all") {
-    chips.push({
-      key: "status",
-      label: `Status: ${STATUS_FILTER_LABELS[statusFilter]}`,
-      clear: () => setStatusFilter("all"),
-    });
-  }
-  if (cityFilter !== "all") {
-    chips.push({ key: "city", label: `Stad: ${cityFilter}`, clear: () => setCityFilter("all") });
-  }
-  if (eventTypeFilter !== "all") {
-    chips.push({
-      key: "type",
-      label: `Type: ${eventTypeFilter}`,
-      clear: () => setEventTypeFilter("all"),
-    });
-  }
-  if (fromDate) {
-    chips.push({
-      key: "from",
-      label: `Aangemeld van ${formatInputDate(fromDate)}`,
-      clear: () => setFromDate(""),
-    });
-  }
-  if (toDate) {
-    chips.push({
-      key: "to",
-      label: `Aangemeld tot ${formatInputDate(toDate)}`,
-      clear: () => setToDate(""),
-    });
-  }
-  if (ageFilter !== "all") {
-    chips.push({
-      key: "age",
-      label: `Leeftijd: ${answerLabel(ageFilter, AGE_LABELS)}`,
-      clear: () => setAgeFilter("all"),
-    });
-  }
-  if (genderFilter !== "all") {
-    chips.push({
-      key: "gender",
-      label: `Geslacht: ${answerLabel(genderFilter, GENDER_LABELS)}`,
-      clear: () => setGenderFilter("all"),
-    });
-  }
-  if (languageFilter !== "all") {
-    chips.push({
-      key: "language",
-      label: `Taal: ${answerLabel(languageFilter, WAITLIST_LANGUAGE_LABELS)}`,
-      clear: () => setLanguageFilter("all"),
-    });
-  }
-  if (budgetFilter !== "all") {
-    chips.push({
-      key: "budget",
-      label: `Ticketbudget: ${answerLabel(budgetFilter, TICKET_PRICE_LABELS)}`,
-      clear: () => setBudgetFilter("all"),
-    });
-  }
+  if (search.trim()) chips.push({ key: "search", label: `Zoek: ${search.trim()}`, clear: () => setSearch("") });
+  if (cityFilter !== "all")
+    chips.push({ key: "city", label: cityFilter === OTHER_CITIES ? "Andere steden" : cityFilter, clear: () => setCityFilter("all") });
+  if (fromDate) chips.push({ key: "from", label: `Aangemeld vanaf ${formatInputDate(fromDate)}`, clear: () => setFromDate("") });
+  if (toDate) chips.push({ key: "to", label: `Aangemeld t/m ${formatInputDate(toDate)}`, clear: () => setToDate("") });
+  if (ageFilter !== "all") chips.push({ key: "age", label: `Leeftijd: ${answerLabel(ageFilter, AGE_LABELS)}`, clear: () => setAgeFilter("all") });
+  if (genderFilter !== "all")
+    chips.push({ key: "gender", label: `Geslacht: ${answerLabel(genderFilter, GENDER_LABELS)}`, clear: () => setGenderFilter("all") });
+  if (languageFilter !== "all")
+    chips.push({ key: "language", label: `Taal: ${answerLabel(languageFilter, WAITLIST_LANGUAGE_LABELS)}`, clear: () => setLanguageFilter("all") });
+  if (budgetFilter !== "all")
+    chips.push({ key: "budget", label: `Budget: ${answerLabel(budgetFilter, TICKET_PRICE_LABELS)}`, clear: () => setBudgetFilter("all") });
+  const moreCount =
+    [fromDate, toDate].filter(Boolean).length + [ageFilter, genderFilter, languageFilter, budgetFilter].filter((v) => v !== "all").length;
 
   function clearAll() {
     setSearch("");
-    setBuyerFilter("all");
-    setConceptFilter("all");
-    setStatusFilter("all");
     setCityFilter("all");
-    setEventTypeFilter("all");
     setFromDate("");
     setToDate("");
     setAgeFilter("all");
@@ -434,156 +303,111 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
   }
 
   return (
-    <div className="space-y-8">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">
-          CRM
-        </p>
-        <h1 className="mt-2 font-serif text-3xl text-burgundy sm:text-4xl">
-          Klanten
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-wine/65">
-          Iedereen die zich aanmeldde of boekte, op basis van e-mailadres.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">Mensen</p>
+          <h1 className="mt-1 font-serif text-4xl text-burgundy">
+            Klanten <span className="text-2xl tabular-nums text-wine/40">{data.customers.length}</span>
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setChartsOpen((open) => !open)} aria-expanded={chartsOpen} className={quietButton}>
+            <span aria-hidden>{chartsOpen ? "▾" : "▸"}</span>
+            Grafieken
+          </button>
+          <button type="button" onClick={handleExport} disabled={sorted.length === 0} className={quietButton}>
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMailUsed(true);
+              setMailOpen(true);
+            }}
+            disabled={sorted.length === 0}
+            className="rounded-full bg-burgundy px-4 py-2 text-sm font-medium text-cream transition hover:bg-burgundy/90 disabled:opacity-50"
+          >
+            Mail deze {sorted.length}
+          </button>
+        </div>
+      </header>
 
-      <div className="space-y-4">
-        <button
-          type="button"
-          onClick={() => setChartsOpen((open) => !open)}
-          aria-expanded={chartsOpen}
-          className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-cream px-4 py-2 text-sm font-medium text-wine transition hover:border-burgundy/40 hover:text-burgundy"
-        >
-          <span aria-hidden>{chartsOpen ? "▾" : "▸"}</span>
-          Grafieken
-        </button>
-        {chartsOpen ? <CustomersCharts rows={filtered} /> : null}
-      </div>
+      {chartsOpen ? <CustomersCharts rows={filtered} /> : null}
 
-      <div className="rounded-2xl border border-border-subtle/80 bg-cream/60 p-5 shadow-[0_8px_30px_rgba(43,13,18,0.03)] sm:p-6">
-        <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
+      <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-border-subtle px-1" aria-label="Wie">
+        {SEGMENTS.map((g) => {
+          const on = g.key === segment;
+          const n = counts.get(g.key) ?? 0;
+          if (n === 0 && !on && g.key !== "all") return null;
+          return (
+            <button
+              key={g.key}
+              type="button"
+              onClick={() => setSegment(g.key)}
+              className={`-mb-px whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm transition ${
+                on ? "border-burgundy font-semibold text-burgundy" : "border-transparent text-wine/65 hover:text-wine"
+              }`}
+            >
+              {g.label} <span className={`tabular-nums ${on ? "text-burgundy/60" : "text-wine/40"}`}>{n}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Zoek op e-mail, naam of stad…"
-            className="w-full max-w-md rounded-full border border-border-subtle bg-cream px-4 py-2.5 text-sm text-wine outline-none transition focus:border-burgundy/40 focus:ring-2 focus:ring-burgundy/10"
+            placeholder="Zoek op naam, e-mail of stad"
+            className="w-full rounded-full border border-border-subtle bg-cream px-4 py-2 text-sm text-wine outline-none transition focus:border-burgundy/40 focus:ring-2 focus:ring-burgundy/10 sm:w-72"
           />
-          <select
-            value={buyerFilter}
-            onChange={(e) => setBuyerFilter(e.target.value as BuyerFilter)}
-            className={selectClass}
-            aria-label="Filter op koper of wachtlijst"
-          >
-            <option value="all">Iedereen</option>
-            <option value="buyers">Koper</option>
-            <option value="waitlist_only">Alleen wachtlijst</option>
-          </select>
-          <select
-            value={conceptFilter}
-            onChange={(e) => setConceptFilter(e.target.value as ConceptFilter)}
-            className={selectClass}
-            aria-label="Filter op concept"
-          >
-            {CONCEPT_FILTER_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as FilterKey)}
-            className={selectClass}
-            aria-label="Filter op status"
-          >
-            <option value="all">Alle statussen</option>
-            <option value="paying">Betalend</option>
-            <option value="repeat">Terugkerend</option>
-            <option value="failed_payments">Betalingsprobleem</option>
-          </select>
-          <select
-            value={cityFilter}
-            onChange={(e) => setCityFilter(e.target.value)}
-            className={selectClass}
-            aria-label="Filter op stad"
-          >
+          <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)} className={selectClass} aria-label="Stad">
             <option value="all">Alle steden</option>
-            {data.cities.map((city) => (
+            {data.activeCities.map((city) => (
               <option key={city} value={city}>
                 {city}
               </option>
             ))}
+            {otherCities.length > 0 ? (
+              <optgroup label="Andere">
+                <option value={OTHER_CITIES}>Alle andere steden</option>
+                {otherCities.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
           </select>
-          <select
-            value={eventTypeFilter}
-            onChange={(e) => setEventTypeFilter(e.target.value)}
-            className={selectClass}
-            aria-label="Filter op type"
-          >
-            <option value="all">Alle types</option>
-            {data.eventTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-          <p className="text-sm text-wine/55 lg:ml-auto">
-            {filtered.length} van {data.customers.length}
+          <button type="button" onClick={() => setMoreOpen((o) => !o)} aria-expanded={moreOpen} className={quietButton}>
+            Meer filters
+            {moreCount > 0 ? <span className="rounded-full bg-burgundy px-1.5 text-xs text-cream">{moreCount}</span> : null}
+          </button>
+          <p className="ml-auto text-sm tabular-nums text-wine/55">
+            {sorted.length} van {data.customers.length}
           </p>
         </div>
 
-        <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-          <label className="flex items-center gap-2 text-sm text-wine/65">
-            Aangemeld van
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className={selectClass}
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm text-wine/65">
-            tot
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className={selectClass}
-            />
-          </label>
-          <AnswerSelect
-            value={ageFilter}
-            onChange={setAgeFilter}
-            allLabel="Alle leeftijden"
-            labels={AGE_LABELS}
-            ariaLabel="Filter op leeftijd"
-          />
-          <AnswerSelect
-            value={genderFilter}
-            onChange={setGenderFilter}
-            allLabel="Elk geslacht"
-            labels={GENDER_LABELS}
-            ariaLabel="Filter op geslacht"
-          />
-          <AnswerSelect
-            value={languageFilter}
-            onChange={setLanguageFilter}
-            allLabel="Elke taal"
-            labels={WAITLIST_LANGUAGE_LABELS}
-            ariaLabel="Filter op taal"
-          />
-          <AnswerSelect
-            value={budgetFilter}
-            onChange={setBudgetFilter}
-            allLabel="Elk ticketbudget"
-            labels={TICKET_PRICE_LABELS}
-            ariaLabel="Filter op ticketbudget"
-          />
-        </div>
+        {moreOpen ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border-subtle/80 bg-cream/60 p-3">
+            <label className="flex flex-wrap items-center gap-2 text-sm text-wine/65">
+              Aangemeld
+              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={selectClass} aria-label="Aangemeld vanaf" />
+              t/m
+              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={selectClass} aria-label="Aangemeld tot en met" />
+            </label>
+            <AnswerSelect value={ageFilter} onChange={setAgeFilter} allLabel="Elke leeftijd" labels={AGE_LABELS} ariaLabel="Leeftijd" />
+            <AnswerSelect value={genderFilter} onChange={setGenderFilter} allLabel="Elk geslacht" labels={GENDER_LABELS} ariaLabel="Geslacht" />
+            <AnswerSelect value={languageFilter} onChange={setLanguageFilter} allLabel="Elke taal" labels={WAITLIST_LANGUAGE_LABELS} ariaLabel="Taal" />
+            <AnswerSelect value={budgetFilter} onChange={setBudgetFilter} allLabel="Elk budget" labels={TICKET_PRICE_LABELS} ariaLabel="Ticketbudget" />
+          </div>
+        ) : null}
 
         {chips.length > 0 ? (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {chips.map((chip) => (
               <button
                 key={chip.key}
@@ -596,82 +420,39 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
                 <span aria-hidden>×</span>
               </button>
             ))}
-            <button
-              type="button"
-              onClick={clearAll}
-              className="text-xs font-medium text-wine/60 underline underline-offset-2 hover:text-burgundy"
-            >
+            <button type="button" onClick={clearAll} className="text-xs font-medium text-wine/60 underline underline-offset-2 hover:text-burgundy">
               Wis alles
             </button>
           </div>
         ) : null}
-
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border-subtle/70 pt-4">
-          <button
-            type="button"
-            onClick={handleExport}
-            disabled={sorted.length === 0}
-            className="rounded-full border border-border-subtle bg-cream px-4 py-2 text-sm font-medium text-wine transition hover:border-burgundy/40 hover:text-burgundy disabled:opacity-50"
-          >
-            Export (CSV)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMailUsed(true);
-              setMailOpen(true);
-            }}
-            disabled={sorted.length === 0}
-            className="rounded-full bg-burgundy px-4 py-2 text-sm font-medium text-cream transition hover:bg-burgundy/90 disabled:opacity-50"
-          >
-            Mail deze selectie ({sorted.length})
-          </button>
-        </div>
       </div>
 
-      {mailUsed ? (
-        <CustomerCampaignPanel
-          open={mailOpen}
-          rows={sorted}
-          onClose={() => setMailOpen(false)}
-        />
-      ) : null}
+      {mailUsed ? <CustomerCampaignPanel open={mailOpen} rows={sorted} onClose={() => setMailOpen(false)} /> : null}
 
-      <div className="overflow-hidden rounded-2xl border border-border-subtle/80 bg-beige/50 shadow-[0_12px_40px_rgba(43,13,18,0.05)]">
+      <div className="overflow-hidden rounded-2xl border border-border-subtle/80 bg-beige/50">
         {sorted.length === 0 ? (
-          <div className="px-6 py-16 text-center">
-            <p className="font-serif text-xl text-burgundy">Geen klanten gevonden</p>
-            <p className="mt-2 text-sm text-wine/60">
-              Pas je filters aan of wacht op nieuwe aanmeldingen.
-            </p>
-          </div>
+          <p className="px-6 py-16 text-center font-serif text-xl text-burgundy">Geen klanten gevonden</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1180px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead>
                 <tr className="border-b border-border-subtle/80 bg-cream/60 text-xs font-medium uppercase tracking-[0.06em] text-wine/50">
                   {COLUMNS.map((column) => {
-                    const active = column.key === sortKey;
+                    const on = column.key === sortKey;
                     return (
                       <th
                         key={column.key}
-                        className="px-5 py-3.5"
-                        aria-sort={
-                          active
-                            ? sortDir === "asc"
-                              ? "ascending"
-                              : "descending"
-                            : "none"
-                        }
+                        className={`whitespace-nowrap px-4 py-3 ${column.align === "right" ? "text-right" : ""}`}
+                        aria-sort={on ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
                       >
                         <button
                           type="button"
                           onClick={() => handleSort(column.key)}
-                          className={`inline-flex items-center gap-1 uppercase tracking-[0.06em] transition hover:text-burgundy ${active ? "text-burgundy" : ""}`}
+                          className={`inline-flex items-center gap-1 uppercase tracking-[0.06em] transition hover:text-burgundy ${on ? "text-burgundy" : ""}`}
                         >
                           {column.label}
-                          <span aria-hidden className={active ? "" : "opacity-30"}>
-                            {active ? (sortDir === "asc" ? "↑" : "↓") : "↕"}
+                          <span aria-hidden className={on ? "" : "opacity-0"}>
+                            {sortDir === "asc" ? "↑" : "↓"}
                           </span>
                         </button>
                       </th>
@@ -681,69 +462,65 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
               </thead>
               <tbody>
                 {visible.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="group border-b border-border-subtle/50 transition hover:bg-cream/70"
-                  >
-                    <td className="px-5 py-4">
-                      <Link
-                        href={adminPath(`/customers/${row.id}`)}
-                        className="font-medium text-wine hover:text-burgundy"
-                      >
-                        {row.displayName}
-                      </Link>
-                      {row.signupConcept ? (
-                        <span className="ml-2 align-middle">
-                          <ConceptBadge concept={row.signupConcept} hasAccount={row.hasAccount} />
+                  <tr key={row.id} className="border-b border-border-subtle/50 transition hover:bg-cream/70">
+                    <td className="max-w-[18rem] px-4 py-3">
+                      <Link href={adminPath(`/customers/${row.id}`)} className="group block min-w-0">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate font-medium text-wine group-hover:text-burgundy">{row.displayName}</span>
+                          {row.member ? (
+                            <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                              {row.member === "free" ? "Gratis lid" : "Club member"}
+                            </span>
+                          ) : null}
                         </span>
-                      ) : null}
+                        <span className="block truncate text-xs text-wine/55">{row.email}</span>
+                      </Link>
                     </td>
-                    <td className="px-5 py-4 text-wine/70">{row.email}</td>
-                    <td className="px-5 py-4 text-wine/70">
-                      {row.city ?? "-"}
+                    <td className="whitespace-nowrap px-4 py-3 text-wine/70">{row.city ?? "–"}</td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-wine/70">{formatDate(row.memberSince)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      {row.paidBookingsCount > 0 ? (
+                        <>
+                          <span className="font-medium text-wine">{row.paidBookingsCount}</span>
+                          {row.totalSeatsBooked !== row.paidBookingsCount ? <span className="text-wine/45"> · {row.totalSeatsBooked} pl</span> : null}
+                        </>
+                      ) : (
+                        <span className="text-wine/35">–</span>
+                      )}
                     </td>
-                    <td className="px-5 py-4 text-wine/70">
-                      {formatDate(row.memberSince)}
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      {row.totalSpentCents > 0 ? (
+                        <span className="font-medium text-wine">{formatMoney(row.totalSpentCents, "EUR", "nl")}</span>
+                      ) : (
+                        <span className="text-wine/35">–</span>
+                      )}
                     </td>
-                    <td className="px-5 py-4 text-wine/70">
-                      {formatDate(row.firstBookingAt)}
-                    </td>
-                    <td className="px-5 py-4 font-medium text-wine">
-                      {row.paidBookingsCount}
-                    </td>
-                    <td className="px-5 py-4 text-wine/75">{row.totalSeatsBooked}</td>
-                    <td className="px-5 py-4 font-medium text-wine">
-                      {formatMoney(row.totalSpentCents, "EUR", "nl")}
-                    </td>
-                    <td className="px-5 py-4 text-wine/70">
-                      {formatDate(row.lastBookingAt)}
-                    </td>
-                    <td className={`px-5 py-4 ${row.noShows ? "font-semibold text-red-800" : "text-wine/40"}`}>{row.noShows || "-"}</td>
-                    <td className={`px-5 py-4 ${row.lateCancels ? "font-semibold text-red-800" : "text-wine/40"}`}>{row.lateCancels || "-"}</td>
-                    <td className="px-5 py-4">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${customerStatusPillClass(row.status as CustomerStatusKey)}`}
-                      >
-                        {row.statusLabel}
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-wine/70">{formatDate(row.lastBookingAt)}</td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${customerStatusPillClass(row.status as CustomerStatusKey)}`}
+                        >
+                          {row.statusLabel}
+                        </span>
+                        {row.noShows > 0 ? (
+                          <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">{row.noShows}× niet gekomen</span>
+                        ) : null}
+                        {row.lateCancels > 0 ? (
+                          <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">{row.lateCancels}× laat afgezegd</span>
+                        ) : null}
                       </span>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div
-              ref={sentinelRef}
-              className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm text-wine/60"
-            >
-              <span>
-                {visible.length} van {sorted.length} klanten
+            <div ref={sentinelRef} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm text-wine/60">
+              <span className="tabular-nums">
+                {visible.length} van {sorted.length}
               </span>
               {hasMore ? (
-                <button
-                  type="button"
-                  onClick={showMore}
-                  className="rounded-full border border-border-subtle bg-cream px-4 py-1.5 text-sm font-medium text-wine transition hover:border-burgundy/40 hover:text-burgundy"
-                >
+                <button type="button" onClick={showMore} className={quietButton}>
                   Toon meer
                 </button>
               ) : null}

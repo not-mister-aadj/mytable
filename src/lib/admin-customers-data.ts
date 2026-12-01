@@ -1,5 +1,5 @@
 import { missCountsByEmail } from "@/lib/missed-sundays/server";
-import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Attribution } from "@/lib/analytics/attribution";
 import {
   bookings,
@@ -58,12 +58,15 @@ export type AdminCustomerListRow = {
   /** Sundays they did not come to, and seats given up inside 7 days. */
   noShows: number;
   lateCancels: number;
+  /** Club member now: paying or free. */
+  member: "paying" | "free" | null;
 } & CustomerWaitlistAnswers;
 
 export type AdminCustomersPageData = {
   customers: AdminCustomerListRow[];
+  /** Cities with a Sunday coming up, first in the city filter. */
+  activeCities: string[];
   cities: string[];
-  eventTypes: string[];
 };
 
 export type AdminCustomerBookingRow = {
@@ -123,7 +126,7 @@ export type AdminCustomerProfile = {
 function mapCustomerRow(
   row: typeof customers.$inferSelect,
   answers: CustomerWaitlistAnswers & { waitlistCity: string | null },
-): Omit<AdminCustomerListRow, "signupConcept" | "hasAccount" | "noShows" | "lateCancels"> {
+): Omit<AdminCustomerListRow, "signupConcept" | "hasAccount" | "noShows" | "lateCancels" | "member"> {
   const status = resolveCustomerStatus({
     paidBookingsCount: row.paidBookingsCount,
     totalBookings: row.totalBookings,
@@ -197,6 +200,15 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
   }
 
   const misses = await missCountsByEmail();
+  const memberRows = (await db.execute(sql`
+    select lower(trim(email)) as email, bool_and(complimentary) as free from memberships where status <> 'canceled' group by 1`)) as unknown as {
+    email: string;
+    free: boolean;
+  }[];
+  const members = new Map(memberRows.map((m) => [m.email, m.free ? ("free" as const) : ("paying" as const)]));
+  const activeRows = (await db.execute(sql`
+    select distinct city from events where workflow_status = 'published' and starts_at > now()
+      and experience_type in ('sunday-table', 'jouw-tafel') order by city`)) as unknown as { city: string }[];
 
   const allCustomers = rows.map((row) => {
     const signups =
@@ -213,6 +225,7 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
       hasAccount: concept?.hasAccount ?? false,
       noShows: misses.get(row.emailNormalized)?.noShows ?? 0,
       lateCancels: misses.get(row.emailNormalized)?.lateCancels ?? 0,
+      member: members.get(row.emailNormalized) ?? null,
     };
   });
 
@@ -224,18 +237,10 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
     ),
   ].sort();
 
-  const eventTypes = [
-    ...new Set(
-      allCustomers
-        .map((c) => c.favoriteEventType)
-        .filter((t): t is string => Boolean(t)),
-    ),
-  ].sort();
-
   return {
     customers: allCustomers,
+    activeCities: activeRows.map((r) => r.city),
     cities,
-    eventTypes,
   };
 }
 

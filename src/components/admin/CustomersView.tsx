@@ -50,20 +50,22 @@ const SEGMENTS: { key: Segment; label: string; test: (row: AdminCustomerListRow)
 /** City filter value for everyone outside the cities with a Sunday coming up. */
 const OTHER_CITIES = "__other";
 
-type SortKey = "name" | "city" | "memberSince" | "bookings" | "spent" | "lastBookingAt" | "status";
+type SortKey = "name" | "age" | "gender" | "city" | "memberSince" | "bookings" | "spent" | "lastBookingAt" | "status";
 
 type SortDir = "asc" | "desc";
+
+const AGE_MID: Record<string, number> = { "18_24": 21, "25_34": 30, "35_44": 40, "45_plus": 50 };
 
 /** Filter value for "question not answered" on the waitlist answer filters. */
 const NOT_ANSWERED = "__none";
 
 const COLUMNS: { key: SortKey; label: string; defaultDir: SortDir; align?: "right" }[] = [
   { key: "name", label: "Gast", defaultDir: "asc" },
+  { key: "age", label: "Leeftijd", defaultDir: "asc" },
+  { key: "gender", label: "Geslacht", defaultDir: "asc" },
   { key: "city", label: "Stad", defaultDir: "asc" },
   { key: "memberSince", label: "Aangemeld", defaultDir: "desc" },
-  { key: "bookings", label: "Boekingen", defaultDir: "desc", align: "right" },
   { key: "spent", label: "Besteed", defaultDir: "desc", align: "right" },
-  { key: "lastBookingAt", label: "Laatste boeking", defaultDir: "desc" },
   { key: "status", label: "Status", defaultDir: "asc" },
 ];
 
@@ -71,6 +73,11 @@ function sortValue(row: AdminCustomerListRow, key: SortKey): string | number | n
   switch (key) {
     case "name":
       return row.displayName.toLowerCase();
+    case "age":
+      // An exact age first, else the middle of the range they picked.
+      return row.age ?? (row.ageRange ? AGE_MID[row.ageRange] ?? null : null);
+    case "gender":
+      return row.gender ? (GENDER_LABELS[row.gender] ?? row.gender).toLowerCase() : null;
     case "city":
       return row.city?.toLowerCase() ?? null;
     case "memberSince":
@@ -105,13 +112,17 @@ function compareRows(
   return dir === "asc" ? base : -base;
 }
 
+/** "1 dec", with the year only when it isn't this year. */
 function formatDate(iso: string | null) {
   if (!iso) return "–";
+  const date = new Date(iso);
   return new Intl.DateTimeFormat("nl-NL", {
     day: "numeric",
     month: "short",
-    year: "numeric",
-  }).format(new Date(iso));
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  })
+    .format(date)
+    .replace(".", "");
 }
 
 function formatInputDate(value: string) {
@@ -336,7 +347,7 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
 
       {chartsOpen ? <CustomersCharts rows={filtered} /> : null}
 
-      <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-border-subtle px-1" aria-label="Wie">
+      <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-border-subtle px-1 [scrollbar-width:none]" aria-label="Wie">
         {SEGMENTS.map((g) => {
           const on = g.key === segment;
           const n = counts.get(g.key) ?? 0;
@@ -435,7 +446,7 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
           <p className="px-6 py-16 text-center font-serif text-xl text-burgundy">Geen klanten gevonden</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left text-sm">
+            <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
                 <tr className="border-b border-border-subtle/80 bg-cream/60 text-xs font-medium uppercase tracking-[0.06em] text-wine/50">
                   {COLUMNS.map((column) => {
@@ -443,7 +454,7 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
                     return (
                       <th
                         key={column.key}
-                        className={`whitespace-nowrap px-4 py-3 ${column.align === "right" ? "text-right" : ""}`}
+                        className={`whitespace-nowrap px-3 py-3 ${column.align === "right" ? "text-right" : ""}`}
                         aria-sort={on ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
                       >
                         <button
@@ -452,9 +463,7 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
                           className={`inline-flex items-center gap-1 uppercase tracking-[0.06em] transition hover:text-burgundy ${on ? "text-burgundy" : ""}`}
                         >
                           {column.label}
-                          <span aria-hidden className={on ? "" : "opacity-0"}>
-                            {sortDir === "asc" ? "↑" : "↓"}
-                          </span>
+                          {on ? <span aria-hidden>{sortDir === "asc" ? "↑" : "↓"}</span> : null}
                         </button>
                       </th>
                     );
@@ -464,7 +473,7 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
               <tbody>
                 {visible.map((row) => (
                   <tr key={row.id} className="border-b border-border-subtle/50 transition hover:bg-cream/70">
-                    <td className="max-w-[20rem] px-4 py-3">
+                    <td className="max-w-[16rem] px-3 py-3">
                       <Link href={adminPath(`/customers/${row.id}`)} className="group flex min-w-0 items-center gap-3">
                         <GuestAvatar name={row.displayName} photoUrl={row.photoUrl} size={36} />
                         <span className="min-w-0">
@@ -480,27 +489,26 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
                         </span>
                       </Link>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-wine/70">{row.city ?? "–"}</td>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-wine/70">{formatDate(row.memberSince)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                      {row.paidBookingsCount > 0 ? (
+                    <td className="whitespace-nowrap px-3 py-3 tabular-nums text-wine/70">
+                      {row.age !== null ? row.age : row.ageRange ? <span className="text-wine/50">{AGE_LABELS[row.ageRange] ?? row.ageRange}</span> : "–"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-wine/70">{row.gender ? (GENDER_LABELS[row.gender] ?? row.gender) : "–"}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-wine/70">{row.city ?? "–"}</td>
+                    <td className="whitespace-nowrap px-3 py-3 tabular-nums text-wine/70">{formatDate(row.memberSince)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                      {row.totalSpentCents > 0 || row.paidBookingsCount > 0 ? (
                         <>
-                          <span className="font-medium text-wine">{row.paidBookingsCount}</span>
-                          {row.totalSeatsBooked !== row.paidBookingsCount ? <span className="text-wine/45"> · {row.totalSeatsBooked} pl</span> : null}
+                          <span className="font-medium text-wine">{formatMoney(row.totalSpentCents, "EUR", "nl").replace(/,00$/, "")}</span>
+                          <span className="block text-xs text-wine/50">
+                            {row.paidBookingsCount}×{row.totalSeatsBooked !== row.paidBookingsCount ? ` · ${row.totalSeatsBooked} pl` : ""}
+                            {row.lastBookingAt ? ` · ${formatDate(row.lastBookingAt)}` : ""}
+                          </span>
                         </>
                       ) : (
                         <span className="text-wine/35">–</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                      {row.totalSpentCents > 0 ? (
-                        <span className="font-medium text-wine">{formatMoney(row.totalSpentCents, "EUR", "nl")}</span>
-                      ) : (
-                        <span className="text-wine/35">–</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-wine/70">{formatDate(row.lastBookingAt)}</td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-3 py-3">
                       <span className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${customerStatusPillClass(row.status as CustomerStatusKey)}`}
@@ -519,7 +527,7 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
                 ))}
               </tbody>
             </table>
-            <div ref={sentinelRef} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm text-wine/60">
+            <div ref={sentinelRef} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3 text-sm text-wine/60">
               <span className="tabular-nums">
                 {visible.length} van {sorted.length}
               </span>

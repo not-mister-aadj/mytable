@@ -62,6 +62,8 @@ export type AdminCustomerListRow = {
   member: "paying" | "free" | null;
   /** Their profile photo, else the one added with feedback, else their Google photo. */
   photoUrl: string | null;
+  /** Years old today, from the birth date given when booking or in the quiz. */
+  age: number | null;
 } & CustomerWaitlistAnswers;
 
 export type AdminCustomersPageData = {
@@ -128,7 +130,7 @@ export type AdminCustomerProfile = {
 function mapCustomerRow(
   row: typeof customers.$inferSelect,
   answers: CustomerWaitlistAnswers & { waitlistCity: string | null },
-): Omit<AdminCustomerListRow, "signupConcept" | "hasAccount" | "noShows" | "lateCancels" | "member" | "photoUrl"> {
+): Omit<AdminCustomerListRow, "signupConcept" | "hasAccount" | "noShows" | "lateCancels" | "member" | "photoUrl" | "age"> {
   const status = resolveCustomerStatus({
     paidBookingsCount: row.paidBookingsCount,
     totalBookings: row.totalBookings,
@@ -219,6 +221,33 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
     select lower(trim(email)), coalesce(raw_user_meta_data->>'avatar_url', raw_user_meta_data->>'picture'), 2
     from auth.users where email is not null and coalesce(raw_user_meta_data->>'avatar_url', raw_user_meta_data->>'picture') is not null
     order by 1, 3 desc`)) as unknown as { email: string; photo_url: string }[];
+  // Birth date and gender: the latest booking, else the quiz of their account.
+  const born = (await db.execute(sql`
+    select email, birth_date, gender, rank from (
+      select distinct on (lower(trim(email))) lower(trim(email)) as email, birth_date::text as birth_date, null::text as gender, 2 as rank
+      from bookings where birth_date is not null order by lower(trim(email)), created_at desc
+    ) b
+    union all
+    select lower(trim(email)), raw_user_meta_data->'jouw_tafel_quiz'->'answers'->>'birthDate',
+      raw_user_meta_data->'jouw_tafel_quiz'->'answers'->>'gender', 1
+    from auth.users where email is not null and raw_user_meta_data->'jouw_tafel_quiz'->'answers' is not null
+    order by 1, 4`)) as unknown as { email: string; birth_date: string | null; gender: string | null }[];
+  const birthDates = new Map<string, string>();
+  const quizGenders = new Map<string, string>();
+  for (const r of born) {
+    // Per email the quiz row comes first, so a booking's date wins.
+    if (r.birth_date && /^\d{4}-\d{2}-\d{2}$/.test(r.birth_date)) birthDates.set(r.email, r.birth_date);
+    if (r.gender) quizGenders.set(r.email, r.gender);
+  }
+  const today = new Date();
+  const ageOf = (iso: string | undefined) => {
+    if (!iso) return null;
+    const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+    const month = today.getMonth() + 1;
+    const age = today.getFullYear() - y - (month < m || (month === m && today.getDate() < d) ? 1 : 0);
+    return age >= 16 && age < 100 ? age : null;
+  };
+  const rangeOf = (age: number) => (age < 25 ? "18_24" : age < 35 ? "25_34" : age < 45 ? "35_44" : "45_plus");
   // Ordered so the feedback photo comes last and wins.
   const photos = new Map(otherPhotos.map((p) => [p.email, p.photo_url]));
   const activeRows = (await db.execute(sql`
@@ -231,11 +260,17 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
       signupsByEmail.get(row.emailNormalized) ??
       [];
     const concept = [...personConcepts(signups.map((s) => ({ ...s, email: row.emailNormalized }))).values()][0];
+    const answers = pickCustomerWaitlistAnswers(signups.map((s) => s.preferences));
+    const age = ageOf(birthDates.get(row.emailNormalized));
     return {
       ...mapCustomerRow(row, {
-        ...pickCustomerWaitlistAnswers(signups.map((s) => s.preferences)),
+        ...answers,
+        // A known age and the quiz gender fill what the waitlist left open.
+        ageRange: age !== null ? rangeOf(age) : answers.ageRange,
+        gender: answers.gender ?? quizGenders.get(row.emailNormalized) ?? null,
         waitlistCity: signups[0]?.city ?? null,
       }),
+      age,
       signupConcept: concept?.concept ?? null,
       hasAccount: concept?.hasAccount ?? false,
       noShows: misses.get(row.emailNormalized)?.noShows ?? 0,

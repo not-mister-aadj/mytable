@@ -7,6 +7,7 @@ import type {
   AdminCustomerListRow,
   AdminCustomersPageData,
 } from "@/lib/admin-customers-data";
+import { GuestAvatar } from "@/components/admin/GuestAvatar";
 import { adminPath } from "@/lib/admin-url";
 import { formatMoney } from "@/lib/booking-display";
 import {
@@ -463,17 +464,20 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
               <tbody>
                 {visible.map((row) => (
                   <tr key={row.id} className="border-b border-border-subtle/50 transition hover:bg-cream/70">
-                    <td className="max-w-[18rem] px-4 py-3">
-                      <Link href={adminPath(`/customers/${row.id}`)} className="group block min-w-0">
-                        <span className="flex items-center gap-2">
-                          <span className="truncate font-medium text-wine group-hover:text-burgundy">{row.displayName}</span>
-                          {row.member ? (
-                            <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                              {row.member === "free" ? "Gratis lid" : "Club member"}
-                            </span>
-                          ) : null}
+                    <td className="max-w-[20rem] px-4 py-3">
+                      <Link href={adminPath(`/customers/${row.id}`)} className="group flex min-w-0 items-center gap-3">
+                        <GuestAvatar name={row.displayName} photoUrl={row.photoUrl} size={36} />
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-2">
+                            <span className="truncate font-medium text-wine group-hover:text-burgundy">{row.displayName}</span>
+                            {row.member ? (
+                              <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                                {row.member === "free" ? "Gratis lid" : "Club member"}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="block truncate text-xs text-wine/55">{row.email}</span>
                         </span>
-                        <span className="block truncate text-xs text-wine/55">{row.email}</span>
                       </Link>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-wine/70">{row.city ?? "–"}</td>

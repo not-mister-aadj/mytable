@@ -60,6 +60,8 @@ export type AdminCustomerListRow = {
   lateCancels: number;
   /** Club member now: paying or free. */
   member: "paying" | "free" | null;
+  /** Their profile photo, else the one added with feedback, else their Google photo. */
+  photoUrl: string | null;
 } & CustomerWaitlistAnswers;
 
 export type AdminCustomersPageData = {
@@ -126,7 +128,7 @@ export type AdminCustomerProfile = {
 function mapCustomerRow(
   row: typeof customers.$inferSelect,
   answers: CustomerWaitlistAnswers & { waitlistCity: string | null },
-): Omit<AdminCustomerListRow, "signupConcept" | "hasAccount" | "noShows" | "lateCancels" | "member"> {
+): Omit<AdminCustomerListRow, "signupConcept" | "hasAccount" | "noShows" | "lateCancels" | "member" | "photoUrl"> {
   const status = resolveCustomerStatus({
     paidBookingsCount: row.paidBookingsCount,
     totalBookings: row.totalBookings,
@@ -206,6 +208,19 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
     free: boolean;
   }[];
   const members = new Map(memberRows.map((m) => [m.email, m.free ? ("free" as const) : ("paying" as const)]));
+  // Without a profile photo: the one added with feedback, else the photo of their Google login.
+  const otherPhotos = (await db.execute(sql`
+    select email, photo_url, rank from (
+      select distinct on (lower(trim(b.email))) lower(trim(b.email)) as email, f.photo_url, 1 as rank
+      from booking_feedback f join bookings b on b.id = f.booking_id
+      where f.photo_url is not null order by lower(trim(b.email)), f.created_at desc
+    ) f
+    union all
+    select lower(trim(email)), coalesce(raw_user_meta_data->>'avatar_url', raw_user_meta_data->>'picture'), 2
+    from auth.users where email is not null and coalesce(raw_user_meta_data->>'avatar_url', raw_user_meta_data->>'picture') is not null
+    order by 1, 3 desc`)) as unknown as { email: string; photo_url: string }[];
+  // Ordered so the feedback photo comes last and wins.
+  const photos = new Map(otherPhotos.map((p) => [p.email, p.photo_url]));
   const activeRows = (await db.execute(sql`
     select distinct city from events where workflow_status = 'published' and starts_at > now()
       and experience_type in ('sunday-table', 'jouw-tafel') order by city`)) as unknown as { city: string }[];
@@ -226,6 +241,7 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
       noShows: misses.get(row.emailNormalized)?.noShows ?? 0,
       lateCancels: misses.get(row.emailNormalized)?.lateCancels ?? 0,
       member: members.get(row.emailNormalized) ?? null,
+      photoUrl: row.photoUrl ?? photos.get(row.emailNormalized) ?? null,
     };
   });
 

@@ -55,6 +55,10 @@ export type MonthPoint = {
   returningGuests: number;
 };
 export type Kpi = { value: number | null; previous: number | null };
+/** Tickets bought in a month (by the day they paid), whatever Sunday they are for. */
+export type SalesMonth = { month: string; seats: number; revenueCents: number };
+/** How many days before the Sunday its tickets were bought, per Sunday month. */
+export type LeadTimeRow = { month: string; tickets: number; min: number; p25: number; median: number; p75: number; max: number };
 export type ChannelRow = { channel: string; bookings: number; seats: number; revenueCents: number; spendCents: number | null };
 export type CityRow = {
   city: string;
@@ -124,6 +128,12 @@ export type BoardData = {
   adSpendThrough: string | null;
   adSpendStale: boolean;
   months: MonthPoint[];
+  /** Tickets sold per month of purchase, same months as `months` up to this one. */
+  sales: SalesMonth[];
+  /** Days between buying and the Sunday, per Sunday month. */
+  leadTimes: LeadTimeRow[];
+  /** Median days ahead over the Sundays of the last 90 days (their sales are done). */
+  leadMedianRecent: { days: number; tickets: number } | null;
   /** Paid bookings by the week they were made, last 12 weeks. */
   weeks: WeekPoint[];
   /** Paid bookings and ad costs over twice the chosen period, per day (per week for a year). */
@@ -227,6 +237,45 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       returningGuests: guestsByMonth.get(key)?.returning ?? 0,
     };
   });
+  // ---- tickets sold by the month they were bought, and how far ahead.
+  // A sale is a paid booking that wasn't made by moving another one; free
+  // tickets (gifts) are not sales. Lead time is from paying to the Sunday it was bought for.
+  const SALE = sql.raw(`b.payment_status = 'paid' and b.transferred_from_booking_id is null and b.amount_cents > 0`);
+  const salesRows = await q<{ month: string; seats: number; revenue: number }>(sql`
+    select to_char(b.created_at at time zone ${tz}, 'YYYY-MM') as month, sum(b.seats)::int as seats, sum(b.amount_cents)::int as revenue
+    from bookings b
+    where ${SALE} and b.created_at >= ${`${first}-01`}::date and b.created_at < ${nextStart}::date
+    group by 1`);
+  const salesByMonth = new Map(salesRows.map((r) => [r.month, r]));
+  const sales: SalesMonth[] = months
+    .filter((m) => m.month <= month)
+    .map((m) => ({ month: m.month, seats: salesByMonth.get(m.month)?.seats ?? 0, revenueCents: salesByMonth.get(m.month)?.revenue ?? 0 }));
+  const leadRows = await q<{ month: string; tickets: number; min: number; p25: number; median: number; p75: number; max: number }>(sql`
+    with t as (
+      select to_char(e.starts_at at time zone ${tz}, 'YYYY-MM') as month, greatest(extract(epoch from (e.starts_at - b.created_at)) / 86400, 0) as days
+      from bookings b join events e on e.id = b.event_id
+      where ${SALE} and e.starts_at >= ${`${first}-01`}::date and e.starts_at < ${`${shiftMonth(last, 1)}-01`}::date
+    )
+    select month, count(*)::int as tickets, min(days)::float as min, max(days)::float as max,
+      percentile_cont(0.25) within group (order by days)::float as p25,
+      percentile_cont(0.5) within group (order by days)::float as median,
+      percentile_cont(0.75) within group (order by days)::float as p75
+    from t group by 1 order by 1`);
+  const leadTimes: LeadTimeRow[] = leadRows.map((r) => ({
+    month: r.month,
+    tickets: r.tickets,
+    min: Math.round(r.min),
+    p25: Math.round(r.p25),
+    median: Math.round(r.median),
+    p75: Math.round(r.p75),
+    max: Math.round(r.max),
+  }));
+  const [recent] = await q<{ tickets: number; median: number | null }>(sql`
+    select count(*)::int as tickets, percentile_cont(0.5) within group (order by extract(epoch from (e.starts_at - b.created_at)) / 86400)::float as median
+    from bookings b join events e on e.id = b.event_id
+    where ${SALE} and e.starts_at < now() and e.starts_at >= now() - interval '90 days'`);
+  const leadMedianRecent = recent && recent.tickets > 0 && recent.median !== null ? { days: Math.round(recent.median), tickets: recent.tickets } : null;
+
   const cur = byMonth.get(month);
   const before = byMonth.get(prev);
   const curMembership = membershipByMonth.get(month) ?? 0;
@@ -677,6 +726,9 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
     adSpendThrough,
     adSpendStale,
     months,
+    sales,
+    leadTimes,
+    leadMedianRecent,
     weeks,
     series: { bucket: byWeek ? "week" : "day", points },
     period: {

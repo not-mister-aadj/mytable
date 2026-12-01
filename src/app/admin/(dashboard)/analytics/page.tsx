@@ -1,61 +1,85 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { BoardView } from "@/components/admin/board/BoardView";
+import { BoardView, TABS, type Tab } from "@/components/admin/board/BoardView";
 import { isDbConfigured } from "@/db/index";
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminPath, resolveHostname } from "@/lib/admin-url";
-import { BOARD_PERIODS, currentMonth, getBoardData } from "@/lib/admin/board-data";
-import type { BoardPeriod } from "@/lib/admin/board-data";
+import { FIRST_MONTH, currentMonth, getBoardData, shiftMonth } from "@/lib/admin/board-data";
+import type { Bucket, Range } from "@/lib/admin/board-data";
+import { loadFeedbackOverview } from "@/lib/admin/feedback-overview";
 import { getPostHogGrowthDashboardUrl, isPostHogAdminConfigured } from "@/lib/posthog/config";
-import { avgStars, loadFeedbackOverview, nps } from "@/lib/admin/feedback-overview";
-import type { FeedbackSummary } from "@/components/admin/board/BoardView";
 
-type Props = { searchParams: Promise<{ maand?: string; periode?: string }> };
+type Props = { searchParams: Promise<{ tab?: string; van?: string; tot?: string; per?: string; stad?: string; maand?: string }> };
 
-/** Cijfers: every number on one page, per Sunday month. */
+const PER: Record<string, Bucket> = { week: "week", maand: "month", month: "month", kwartaal: "quarter", quarter: "quarter" };
+const PER_PARAM: Record<Bucket, string> = { week: "week", month: "maand", quarter: "kwartaal" };
+const isMonth = (v: string | undefined): v is string => Boolean(v && /^\d{4}-\d{2}$/.test(v));
+
+/** Cijfers: tabs over one chosen range of months (?van=2026-09&tot=2026-12). */
 export default async function AdminBoardPage({ searchParams }: Props) {
   await requireAdmin();
   if (!isDbConfigured()) return <p>Database niet geconfigureerd.</p>;
 
   const params = await searchParams;
-  const requested = params.maand;
-  const period: BoardPeriod = BOARD_PERIODS.find((d) => String(d) === params.periode) ?? 30;
   const now = currentMonth();
-  const month = requested && /^\d{4}-\d{2}$/.test(requested) && requested <= now ? requested : now;
+  const latest = shiftMonth(now, 12);
+  const tab: Tab = TABS.find((t) => t.id === params.tab)?.id ?? "overzicht";
+  const bucket: Bucket = (params.per && PER[params.per]) || "month";
+  // ?maand= is the old single-month link.
+  const clamp = (m: string) => (m < FIRST_MONTH ? FIRST_MONTH : m > latest ? latest : m);
+  let from = clamp(isMonth(params.van) ? params.van : isMonth(params.maand) ? params.maand : now);
+  let to = clamp(isMonth(params.tot) ? params.tot : isMonth(params.van) ? (params.van > now ? params.van : now) : from);
+  if (to < from) [from, to] = [to, from];
+  const range: Range = { from, to };
+  const stad = params.stad?.trim() || null;
 
   const requestHeaders = await headers();
   const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3001";
   const hostname = resolveHostname(host) ?? host.split(":")[0].toLowerCase();
-  const href = (m: string, days: number) => {
+  const href = (next: { tab?: Tab; range?: Range; bucket?: Bucket; stad?: string | null }) => {
+    const t = next.tab ?? tab;
+    const r = next.range ?? range;
+    const b = next.bucket ?? bucket;
+    const s = next.stad === undefined ? stad : next.stad;
     const query = new URLSearchParams();
-    if (m && m !== now) query.set("maand", m);
-    if (days !== 30) query.set("periode", String(days));
+    if (t !== "overzicht") query.set("tab", t);
+    if (!(r.from === now && r.to === now)) {
+      query.set("van", r.from);
+      query.set("tot", r.to);
+    }
+    if (b !== "month") query.set("per", PER_PARAM[b]);
+    if (s && t === "feedback") query.set("stad", s);
     const qs = query.toString();
     return adminPath(`/analytics${qs ? `?${qs}` : ""}`, hostname);
   };
-  const monthHref = (m: string) => href(m, period);
-  const periodHref = (days: number) => href(month, days);
-  const eventHref = (id: string) => adminPath(`/events/${id}`, hostname);
 
-  const [data, overview] = await Promise.all([getBoardData(month, period), loadFeedbackOverview("90", null).catch(() => null)]);
-  const t = overview?.total;
-  const feedback: FeedbackSummary | null = t
-    ? { answered: t.answered, mailed: t.mailed, nps: nps(t), stars: avgStars(t), picked: t.picked, mutual: t.mutual }
-    : null;
+  const feedbackWindow = { since: new Date(`${from}-01T00:00:00+01:00`), until: new Date(`${shiftMonth(to, 1)}-01T00:00:00+01:00`) };
+  const [data, feedback] = await Promise.all([
+    tab === "feedback" ? null : getBoardData(range, bucket),
+    tab === "feedback" ? loadFeedbackOverview(feedbackWindow, stad).catch(() => null) : null,
+  ]);
   const posthogUrl = isPostHogAdminConfigured() ? getPostHogGrowthDashboardUrl() : null;
 
   return (
     <div className="space-y-8">
       <BoardView
+        tab={tab}
+        range={range}
+        bucket={bucket}
+        now={now}
         data={data}
         feedback={feedback}
-        monthHref={monthHref}
-        eventHref={eventHref}
-        periodHref={periodHref}
-        feedbackHref={adminPath("/feedback", hostname)}
+        stad={stad}
+        hrefs={{
+          tab: (t) => href({ tab: t }),
+          range: (r) => href({ range: r }),
+          bucket: (b) => href({ bucket: b }),
+          city: (c) => href({ stad: c }),
+        }}
+        eventHref={(id) => adminPath(`/events/${id}`, hostname)}
         waitlistHref={adminPath("/priority-list", hostname)}
       />
-      {posthogUrl ? (
+      {posthogUrl && tab === "marketing" ? (
         <p className="no-print text-sm text-wine/60">
           Meer detail over bezoek en klikken:{" "}
           <Link href={posthogUrl} target="_blank" rel="noopener noreferrer" className="text-burgundy hover:underline">
@@ -66,3 +90,4 @@ export default async function AdminBoardPage({ searchParams }: Props) {
     </div>
   );
 }
+

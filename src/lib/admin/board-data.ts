@@ -6,11 +6,12 @@ import { MEMBERSHIP_PLANS } from "@/lib/membership/plans";
 import { getFunnelPeople } from "@/lib/posthog/admin-stats";
 import type { FunnelStep } from "@/lib/posthog/admin-stats";
 
-/** Everything on the Board page for one month. Money in cents. Revenue has
- * two streams, always shown apart: tickets count by the month the Sunday
- * takes place (like the target in the founder's doc), memberships by the
- * month the invoice was paid. Ad cost per ticket and ROAS count by booking
- * date, the same days the ad money was spent. */
+/** Everything on the Cijfers tabs for a chosen range of months. Money in
+ * cents. Revenue has two streams, always shown apart: tickets count by the
+ * date of the Sunday (like the target in the founder's doc), memberships by
+ * the day the invoice was paid. Ad cost per ticket and ROAS count by booking
+ * date, the same days the ad money was spent. Charts show all history in
+ * weeks, months or quarters, with the chosen range highlighted. */
 
 const SUNDAYS = `('${SUNDAY_SOCIAL_TYPE}', '${JOUW_TAFEL_TYPE}')`;
 const PAID = `b.payment_status = 'paid' and b.lifecycle_status in ('active', 'transferred')`;
@@ -36,41 +37,45 @@ export const earlierVisit = (email: string, startsAt: string) => `exists (
     and p.no_show_at is null and p.cancelled_late_at is null and pe.starts_at < ${startsAt})`;
 /** Seats and guests count active bookings only: a moved booking is counted at its new Sunday. */
 const SEATED = `b.payment_status = 'paid' and b.lifecycle_status = 'active'`;
-/** Unit economics and cohorts start with the Sunday Socials (August 2026);
- * the June and July tastings were a different product at €49. */
+/** A sale: a paid booking that wasn't made by moving another one; free tickets (gifts) are not sales. */
+const SALE = `b.payment_status = 'paid' and b.transferred_from_booking_id is null and b.amount_cents > 0`;
+/** Unit economics, cohorts and charts start with the Sunday Socials (August
+ * 2026); the June and July tastings were a different product at €49. */
 const SINCE = "2026-08-01";
+/** The first month with any paid event ("Alles"). */
+export const FIRST_MONTH = "2026-06";
+const TZ = "Europe/Amsterdam";
 
-/** future: a month still to come; its bar is what is already sold. */
-export type MonthPoint = {
-  month: string;
+export type Bucket = "week" | "month" | "quarter";
+export const BUCKETS: Bucket[] = ["week", "month", "quarter"];
+/** Months, both ends included (YYYY-MM). */
+export type Range = { from: string; to: string };
+
+/** One bar on a chart. key is the first day of the week, month or quarter. */
+export type Point = {
+  key: string;
+  /** Overlaps the chosen range. */
+  inRange: boolean;
+  /** Starts after today: its bar is what is already sold. */
+  future: boolean;
   /** Tickets plus memberships. */
   revenueCents: number;
   ticketCents: number;
   membershipCents: number;
   seats: number;
   targetCents: number | null;
-  future: boolean;
-  /** Guests at a Sunday that month: first time at MyTable, or back. */
+  /** Guests at a Sunday then: first time at MyTable, or back. */
   newGuests: number;
   returningGuests: number;
 };
 export type Kpi = { value: number | null; previous: number | null };
-/** Tickets bought in a month (by the day they paid), whatever Sunday they are for. */
-export type SalesMonth = { month: string; seats: number; revenueCents: number };
-/** How many days before the Sunday its tickets were bought, per Sunday month. */
-export type LeadTimeRow = { month: string; tickets: number; min: number; p25: number; median: number; p75: number; max: number };
+/** Tickets bought in a week, month or quarter (by the day they paid), whatever Sunday they are for. */
+export type SalesPoint = { key: string; inRange: boolean; seats: number; revenueCents: number };
+/** How many days before the Sunday its tickets were bought, per month or quarter of the Sunday. */
+export type LeadTimeRow = { key: string; inRange: boolean; tickets: number; min: number; p25: number; median: number; p75: number; max: number };
 export type ChannelRow = { channel: string; bookings: number; seats: number; revenueCents: number; spendCents: number | null };
-export type CityRow = {
-  city: string;
-  held: number;
-  seats: number;
-  fill: number | null;
-  revenueCents: number;
-  waitlist: number;
-  next: { date: string; sold: number; capacity: number } | null;
-};
-/** One city in one month, like Timeleft's city table. */
-export type CityMonthRow = {
+/** One city over the chosen range. */
+export type CityRangeRow = {
   city: string;
   sundays: number;
   seats: number;
@@ -82,76 +87,71 @@ export type CityMonthRow = {
 };
 /** Guests by the month of their first Sunday at the table, and how many booked another Sunday. */
 export type CohortRow = { month: string; guests: number; back30: number; back60: number; back90: number; backEver: number; matured: number };
-export type WeekPoint = { week: string; seats: number; revenueCents: number };
 /** One day or one week (day is its first day). spendCents is null where the ad costs were not read in yet. */
-export type DayPoint = { day: string; seats: number; spendCents: number | null };
-export const BOARD_PERIODS = [7, 30, 365] as const;
-export type BoardPeriod = (typeof BOARD_PERIODS)[number];
+export type DayPoint = { day: string; inRange: boolean; seats: number; spendCents: number | null };
 export type UpcomingRow = { id: string; city: string; date: string; sold: number; capacity: number; daysLeft: number };
+export type HeldRow = { id: string; city: string; date: string; venue: string | null; sold: number; capacity: number; noShows: number };
 export type WinBackRow = { name: string; email: string; city: string; lastAt: string; nextAt: string };
 export type Share = { label: string; count: number };
 
 export type BoardData = {
-  month: string;
-  previousMonth: string;
-  isCurrentMonth: boolean;
+  range: Range;
+  /** The same number of months right before; null before the first Sunday Socials. */
+  previous: Range | null;
+  /** The range runs through today. */
+  includesNow: boolean;
+  bucket: Bucket;
   kpis: {
     /** Tickets plus memberships; the target counts against this. */
     revenueCents: Kpi;
     ticketRevenueCents: Kpi;
     membershipRevenueCents: Kpi;
     targetCents: number | null;
-    /** Monthly recurring revenue at the end of the month (today for the running month). */
+    /** Monthly recurring revenue at the end of the range (today if it runs through today). */
     mrrCents: Kpi;
     members: { active: Kpi; new: number; churned: number };
     seats: Kpi;
     projectedSeats: number | null;
     guests: Kpi;
-    repeatRate: Kpi;
     fillRate: Kpi;
-    costPerTicketCents: Kpi;
     roas: Kpi;
     waitlistTotal: number;
     waitlistNew: Kpi;
-    cities: { planned: number; held: number };
     noShowRate: Kpi;
     answeredRate: Kpi;
-    /** Guests that month at their first MyTable event ever. */
+    /** Guests in the range at their first MyTable event ever. */
     newFaces: Kpi;
-    /** Share of that month's guests who were at an earlier event. */
+    /** Guests in the range who were at an earlier event before their last Sunday in it. */
+    returning: number;
+    /** Share of the range's guests who were at an earlier event (before their last Sunday in the range). */
     returningShare: Kpi;
-    /** Of guests whose first Sunday was at least 60 days ago: booked again within 60 days. */
-    comeBack60: { rate: number | null; back: number; base: number };
+    /** Of everyone who sat at a table: booked another Sunday within 60 days (so far). open: still inside their 60 days, not booked yet. */
+    comeBack: { rate: number | null; back: number; base: number; open: number };
   };
   hasAdSpend: boolean;
   /** Last day the ad costs are known for, and whether that is behind. */
   adSpendThrough: string | null;
   adSpendStale: boolean;
-  months: MonthPoint[];
-  /** Tickets sold per month of purchase, same months as `months` up to this one. */
-  sales: SalesMonth[];
-  /** Days between buying and the Sunday, per Sunday month. */
+  points: Point[];
+  sales: SalesPoint[];
+  leadBucket: "month" | "quarter";
   leadTimes: LeadTimeRow[];
-  /** Median days ahead over the Sundays of the last 90 days (their sales are done). */
-  leadMedianRecent: { days: number; tickets: number } | null;
-  /** Paid bookings by the week they were made, last 12 weeks. */
-  weeks: WeekPoint[];
-  /** Paid bookings and ad costs over twice the chosen period, per day (per week for a year). */
+  /** Median days ahead over the Sundays in the range that already took place. */
+  leadMedianRange: { days: number; tickets: number } | null;
+  /** Paid bookings and ad costs in the range, per day (per week over more than three months). */
   series: { bucket: "day" | "week"; points: DayPoint[] };
-  /** The chosen period (7, 30 or 365 days back from now) against the same number of days before it. */
-  period: { days: BoardPeriod; seats: Kpi; revenueCents: Kpi; spendCents: number | null; costPerSeatCents: number | null };
+  /** Bookings made in the range against the range before. */
+  booked: { seats: Kpi; revenueCents: Kpi; spendCents: number | null; costPerSeatCents: number | null };
   members: { paying: number; complimentary: number };
   retention: {
-    attended: number;
-    cameBack: number;
     cities: { city: string; guests: number; back: number }[];
     winBack: WinBackRow[];
     winBackTotal: number;
   };
   upcoming: UpcomingRow[];
+  held: HeldRow[];
   unit: {
     avgPriceCents: number;
-    costPerTicketCents: number | null;
     contributionCents: number | null;
     ticketsPerGuest: number;
     ltvCents: number;
@@ -159,110 +159,144 @@ export type BoardData = {
   };
   funnel: { posthog: FunnelStep[] | null; waitlistNew: number; waitlistBooked: number };
   channels: ChannelRow[];
-  cities: CityRow[];
-  /** The chosen month per city. */
-  cityMonth: CityMonthRow[];
+  cities: CityRangeRow[];
   cohorts: CohortRow[];
   guests: { age: Share[]; company: Share[]; language: Share[]; newVsReturning: Share[] };
 };
 
-function shiftMonth(month: string, delta: number): string {
+export function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split("-").map(Number) as [number, number];
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
   return d.toISOString().slice(0, 7);
 }
 
 export function currentMonth(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date()).slice(0, 7);
+  return today().slice(0, 7);
+}
+
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
+export const monthsIn = (r: Range) => (Number(r.to.slice(0, 4)) - Number(r.from.slice(0, 4))) * 12 + Number(r.to.slice(5)) - Number(r.from.slice(5)) + 1;
+const addDays = (iso: string, n: number) => new Date(new Date(`${iso}T12:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+
+/** First day of the week (Monday), month or quarter a day falls in. */
+function bucketOf(day: string, b: Bucket): string {
+  if (b === "month") return `${day.slice(0, 7)}-01`;
+  if (b === "quarter") {
+    const q = Math.floor((Number(day.slice(5, 7)) - 1) / 3) * 3 + 1;
+    return `${day.slice(0, 4)}-${String(q).padStart(2, "0")}-01`;
+  }
+  const dow = (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
+  return addDays(day, -dow);
+}
+const nextBucket = (key: string, b: Bucket) =>
+  b === "week" ? addDays(key, 7) : `${shiftMonth(key.slice(0, 7), b === "month" ? 1 : 3)}-01`;
+function bucketKeys(start: string, endExclusive: string, b: Bucket): string[] {
+  const keys: string[] = [];
+  for (let k = bucketOf(start, b); k < endExclusive; k = nextBucket(k, b)) keys.push(k);
+  return keys;
 }
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
 
-export async function getBoardData(month: string, periodDays: BoardPeriod = 30): Promise<BoardData> {
+export async function getBoardData(range: Range, bucket: Bucket = "month"): Promise<BoardData> {
   const db = getDb();
-  const prev = shiftMonth(month, -1);
-  const isCurrentMonth = month === currentMonth();
-  const elevenBack = shiftMonth(month, -11);
-  const first = elevenBack > SINCE.slice(0, 7) ? elevenBack : SINCE.slice(0, 7);
-  const last = isCurrentMonth ? shiftMonth(month, 2) : month;
-  const monthCount = (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(last.slice(5)) - Number(first.slice(5)) + 1;
-  const monthStart = `${month}-01`;
-  const nextStart = `${shiftMonth(month, 1)}-01`;
-  const prevStart = `${prev}-01`;
   const q = async <T>(query: ReturnType<typeof sql>) => (await db.execute(query)) as unknown as T[];
-  const tz = sql.raw(`'Europe/Amsterdam'`);
+  const tz = sql.raw(`'${TZ}'`);
+  const now = today();
+  const span = monthsIn(range);
+  const prevRange: Range = { from: shiftMonth(range.from, -span), to: shiftMonth(range.from, -1) };
+  const previous = prevRange.to >= SINCE.slice(0, 7) ? prevRange : null;
+  const start = `${range.from}-01`;
+  const end = `${shiftMonth(range.to, 1)}-01`;
+  const prevStart = `${prevRange.from}-01`;
+  const includesNow = start <= now && now < end;
+  const at = (day: string) => `${day} 00:00 ${TZ}`;
+  const keyExpr = (col: string, b: Bucket = bucket) => sql.raw(`to_char(date_trunc('${b}', ${col} at time zone '${TZ}'), 'YYYY-MM-DD')`);
 
-  // ---- revenue and seats by event month, last 12 months
-  const monthRows = await q<{ month: string; revenue: number; seats: number }>(sql`
-    select to_char(e.starts_at at time zone ${tz}, 'YYYY-MM') as month,
+  // ---- the chart axis: from the first Sunday Socials (or the range) to two months ahead
+  const chartStart = start < SINCE ? start : SINCE;
+  const ahead = `${shiftMonth(now.slice(0, 7), 3)}-01`;
+  const chartEnd = end > ahead ? end : ahead;
+  const keys = bucketKeys(chartStart, chartEnd, bucket);
+  const inRange = (key: string, b: Bucket = bucket) => key < end && nextBucket(key, b) > start;
+
+  const pointRows = await q<{ key: string; revenue: number; seats: number }>(sql`
+    select ${keyExpr("e.starts_at")} as key,
            coalesce(sum(b.amount_cents), 0)::int as revenue, coalesce(sum(b.seats) filter (where b.lifecycle_status = 'active'), 0)::int as seats
     from bookings b join events e on e.id = b.event_id
-    where ${sql.raw(PAID)} and e.starts_at >= ${`${first}-01`}::date and e.starts_at < ${`${shiftMonth(last, 1)}-01`}::date
+    where ${sql.raw(PAID)} and e.starts_at >= ${at(keys[0] ?? chartStart)}::timestamptz and e.starts_at < ${at(chartEnd)}::timestamptz
     group by 1`);
-  const byMonth = new Map(monthRows.map((r) => [r.month, r]));
-  // Guests per month, new or back (one definition: earlierVisit).
-  const guestRows = await q<{ month: string; guests: number; returning: number }>(sql`
+  const byKey = new Map(pointRows.map((r) => [r.key, r]));
+  // Guests per bucket, new or back (one definition: earlierVisit).
+  const guestRows = await q<{ key: string; guests: number; returning: number }>(sql`
     with g as (
-      select distinct on (lower(trim(b.email)), to_char(e.starts_at at time zone ${tz}, 'YYYY-MM'))
-        lower(trim(b.email)) as email, to_char(e.starts_at at time zone ${tz}, 'YYYY-MM') as month, e.starts_at
+      select distinct on (lower(trim(b.email)), ${keyExpr("e.starts_at")})
+        lower(trim(b.email)) as email, ${keyExpr("e.starts_at")} as key, e.starts_at
       from bookings b join events e on e.id = b.event_id
       where ${sql.raw(SEATED)} and e.experience_type in ${sql.raw(SUNDAYS)}
-        and e.starts_at >= ${`${first}-01`}::date and e.starts_at < ${`${shiftMonth(last, 1)}-01`}::date
-      order by lower(trim(b.email)), to_char(e.starts_at at time zone ${tz}, 'YYYY-MM'), e.starts_at
+        and e.starts_at >= ${at(keys[0] ?? chartStart)}::timestamptz and e.starts_at < ${at(chartEnd)}::timestamptz
+      order by lower(trim(b.email)), ${keyExpr("e.starts_at")}, e.starts_at
     )
-    select month, count(*)::int as guests, count(*) filter (where ${sql.raw(earlierVisit("g.email", "g.starts_at"))})::int as returning
+    select key, count(*)::int as guests, count(*) filter (where ${sql.raw(earlierVisit("g.email", "g.starts_at"))})::int as returning
     from g group by 1`);
-  const guestsByMonth = new Map(guestRows.map((r) => [r.month, r]));
+  const guestsByKey = new Map(guestRows.map((r) => [r.key, r]));
+  // Membership revenue by the day it was paid (table may not exist yet).
+  const paymentRows = await q<{ key: string; cents: number }>(sql`
+    select ${keyExpr("paid_at")} as key, sum(amount_cents)::int as cents
+    from membership_payments group by 1`).catch(() => [] as { key: string; cents: number }[]);
+  const membershipByKey = new Map(paymentRows.map((r) => [r.key, r.cents]));
 
-  // ---- membership revenue by the month it was paid (table may not exist yet)
-  const paymentRows = await q<{ month: string; cents: number }>(sql`
-    select to_char(paid_at at time zone ${tz}, 'YYYY-MM') as month, sum(amount_cents)::int as cents
-    from membership_payments group by 1`).catch(() => [] as { month: string; cents: number }[]);
-  const membershipByMonth = new Map(paymentRows.map((r) => [r.month, r.cents]));
-
-  const months: MonthPoint[] = Array.from({ length: monthCount }, (_, i) => {
-    const key = shiftMonth(first, i);
-    const r = byMonth.get(key);
+  const targetFor = (key: string): number | null => {
+    if (bucket === "week") return null;
+    const months = bucket === "month" ? [key.slice(0, 7)] : [0, 1, 2].map((i) => shiftMonth(key.slice(0, 7), i));
+    const t = months.map(monthlyTargetCents).filter((v): v is number => v !== null);
+    return t.length ? t.reduce((s, v) => s + v, 0) : null;
+  };
+  const points: Point[] = keys.map((key) => {
+    const r = byKey.get(key);
+    const g = guestsByKey.get(key);
     const ticketCents = r?.revenue ?? 0;
-    const membershipCents = membershipByMonth.get(key) ?? 0;
+    const membershipCents = membershipByKey.get(key) ?? 0;
     return {
-      month: key,
+      key,
+      inRange: inRange(key),
+      future: key > now,
       revenueCents: ticketCents + membershipCents,
       ticketCents,
       membershipCents,
       seats: r?.seats ?? 0,
-      targetCents: monthlyTargetCents(key),
-      future: key > month,
-      newGuests: (guestsByMonth.get(key)?.guests ?? 0) - (guestsByMonth.get(key)?.returning ?? 0),
-      returningGuests: guestsByMonth.get(key)?.returning ?? 0,
+      targetCents: targetFor(key),
+      newGuests: (g?.guests ?? 0) - (g?.returning ?? 0),
+      returningGuests: g?.returning ?? 0,
     };
   });
-  // ---- tickets sold by the month they were bought, and how far ahead.
-  // A sale is a paid booking that wasn't made by moving another one; free
-  // tickets (gifts) are not sales. Lead time is from paying to the Sunday it was bought for.
-  const SALE = sql.raw(`b.payment_status = 'paid' and b.transferred_from_booking_id is null and b.amount_cents > 0`);
-  const salesRows = await q<{ month: string; seats: number; revenue: number }>(sql`
-    select to_char(b.created_at at time zone ${tz}, 'YYYY-MM') as month, sum(b.seats)::int as seats, sum(b.amount_cents)::int as revenue
+
+  // ---- tickets sold by the day they were bought, and how far ahead
+  const salesRows = await q<{ key: string; seats: number; revenue: number }>(sql`
+    select ${keyExpr("b.created_at")} as key, sum(b.seats)::int as seats, sum(b.amount_cents)::int as revenue
     from bookings b
-    where ${SALE} and b.created_at >= ${`${first}-01`}::date and b.created_at < ${nextStart}::date
+    where ${sql.raw(SALE)} and b.created_at >= ${at(keys[0] ?? chartStart)}::timestamptz
     group by 1`);
-  const salesByMonth = new Map(salesRows.map((r) => [r.month, r]));
-  const sales: SalesMonth[] = months
-    .filter((m) => m.month <= month)
-    .map((m) => ({ month: m.month, seats: salesByMonth.get(m.month)?.seats ?? 0, revenueCents: salesByMonth.get(m.month)?.revenue ?? 0 }));
-  const leadRows = await q<{ month: string; tickets: number; min: number; p25: number; median: number; p75: number; max: number }>(sql`
+  const salesByKey = new Map(salesRows.map((r) => [r.key, r]));
+  const sales: SalesPoint[] = keys
+    .filter((k) => k <= now)
+    .map((key) => ({ key, inRange: inRange(key), seats: salesByKey.get(key)?.seats ?? 0, revenueCents: salesByKey.get(key)?.revenue ?? 0 }));
+  // A boxplot per week is too thin to read; weeks show per month.
+  const leadBucket: "month" | "quarter" = bucket === "quarter" ? "quarter" : "month";
+  const leadRows = await q<{ key: string; tickets: number; min: number; p25: number; median: number; p75: number; max: number }>(sql`
     with t as (
-      select to_char(e.starts_at at time zone ${tz}, 'YYYY-MM') as month, greatest(extract(epoch from (e.starts_at - b.created_at)) / 86400, 0) as days
+      select ${keyExpr("e.starts_at", leadBucket)} as key, greatest(extract(epoch from (e.starts_at - b.created_at)) / 86400, 0) as days
       from bookings b join events e on e.id = b.event_id
-      where ${SALE} and e.starts_at >= ${`${first}-01`}::date and e.starts_at < ${`${shiftMonth(last, 1)}-01`}::date
+      where ${sql.raw(SALE)} and e.starts_at >= ${at(bucketOf(chartStart, leadBucket))}::timestamptz and e.starts_at < ${at(chartEnd)}::timestamptz
     )
-    select month, count(*)::int as tickets, min(days)::float as min, max(days)::float as max,
+    select key, count(*)::int as tickets, min(days)::float as min, max(days)::float as max,
       percentile_cont(0.25) within group (order by days)::float as p25,
       percentile_cont(0.5) within group (order by days)::float as median,
       percentile_cont(0.75) within group (order by days)::float as p75
     from t group by 1 order by 1`);
   const leadTimes: LeadTimeRow[] = leadRows.map((r) => ({
-    month: r.month,
+    key: r.key,
+    inRange: inRange(r.key, leadBucket),
     tickets: r.tickets,
     min: Math.round(r.min),
     p25: Math.round(r.p25),
@@ -270,16 +304,33 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
     p75: Math.round(r.p75),
     max: Math.round(r.max),
   }));
-  const [recent] = await q<{ tickets: number; median: number | null }>(sql`
+  const [lead] = await q<{ tickets: number; median: number | null }>(sql`
     select count(*)::int as tickets, percentile_cont(0.5) within group (order by extract(epoch from (e.starts_at - b.created_at)) / 86400)::float as median
     from bookings b join events e on e.id = b.event_id
-    where ${SALE} and e.starts_at < now() and e.starts_at >= now() - interval '90 days'`);
-  const leadMedianRecent = recent && recent.tickets > 0 && recent.median !== null ? { days: Math.round(recent.median), tickets: recent.tickets } : null;
+    where ${sql.raw(SALE)} and e.starts_at < now() and e.starts_at >= ${at(start)}::timestamptz and e.starts_at < ${at(end)}::timestamptz`);
+  const leadMedianRange = lead && lead.tickets > 0 && lead.median !== null ? { days: Math.round(lead.median), tickets: lead.tickets } : null;
 
-  const cur = byMonth.get(month);
-  const before = byMonth.get(prev);
-  const curMembership = membershipByMonth.get(month) ?? 0;
-  const prevMembership = membershipByMonth.get(prev) ?? 0;
+  // ---- money and seats over the range and the one before
+  const totals = async (from: string, to: string) => {
+    const [row] = await q<{ tickets: number; seats: number; membership: number; booked_seats: number; booked_revenue: number; spend: number | null }>(sql`
+      select
+        (select coalesce(sum(b.amount_cents), 0) from bookings b join events e on e.id = b.event_id
+          where ${sql.raw(PAID)} and e.starts_at >= ${at(from)}::timestamptz and e.starts_at < ${at(to)}::timestamptz)::int as tickets,
+        (select coalesce(sum(b.seats) filter (where b.lifecycle_status = 'active'), 0) from bookings b join events e on e.id = b.event_id
+          where ${sql.raw(PAID)} and e.starts_at >= ${at(from)}::timestamptz and e.starts_at < ${at(to)}::timestamptz)::int as seats,
+        (select coalesce(sum(b.seats), 0) from bookings b
+          where b.payment_status = 'paid' and b.amount_cents > 0 and b.created_at >= ${at(from)}::timestamptz and b.created_at < ${at(to)}::timestamptz)::int as booked_seats,
+        (select coalesce(sum(b.amount_cents), 0) from bookings b
+          where b.payment_status = 'paid' and b.amount_cents > 0 and b.created_at >= ${at(from)}::timestamptz and b.created_at < ${at(to)}::timestamptz)::int as booked_revenue`);
+    const [m] = await q<{ cents: number }>(sql`
+      select coalesce(sum(amount_cents), 0)::int as cents from membership_payments
+      where paid_at >= ${at(from)}::timestamptz and paid_at < ${at(to)}::timestamptz`).catch(() => [{ cents: 0 }]);
+    const [s] = await q<{ spend: number | null }>(sql`
+      select sum(spend_cents)::int as spend from ad_spend_daily where day >= ${from}::date and day < ${to}::date`).catch(() => [{ spend: null }]);
+    return { ...row!, membership: m?.cents ?? 0, spend: s?.spend ?? null };
+  };
+  const [cur, before] = await Promise.all([totals(start, end), totals(prevStart, start)]);
+  const prevOr = <T>(v: T) => (previous ? v : null);
 
   // ---- members and MRR. A membership counts from created_at until it is
   // canceled (updated_at of a canceled row); MRR is each plan's monthly price.
@@ -288,24 +339,25 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       .map((p) => `when '${p.id}' then ${p.monthlyCents}`)
       .join(" ")} else 0 end end`,
   );
-  const membersAt = async (at: string) => {
+  const membersAt = async (when: string) => {
     const [row] = await q<{ active: number; mrr: number }>(sql`
       select count(*)::int as active, coalesce(sum(${mrrCase}), 0)::int as mrr
       from memberships
-      where created_at < ${at}::timestamptz and (status <> 'canceled' or updated_at >= ${at}::timestamptz)`);
+      where created_at < ${when}::timestamptz and (status <> 'canceled' or updated_at >= ${when}::timestamptz)`);
     return row ?? { active: 0, mrr: 0 };
   };
-  const membersEnd = await membersAt(isCurrentMonth ? new Date().toISOString() : `${nextStart} 00:00 Europe/Amsterdam`);
-  const membersStart = await membersAt(`${monthStart} 00:00 Europe/Amsterdam`);
+  const membersEnd = await membersAt(end > now ? new Date().toISOString() : at(end));
+  const membersStart = await membersAt(at(start));
   const [memberMoves] = await q<{ new_members: number; churned: number }>(sql`
-    select count(*) filter (where created_at >= ${`${monthStart} 00:00 Europe/Amsterdam`}::timestamptz and created_at < ${`${nextStart} 00:00 Europe/Amsterdam`}::timestamptz)::int as new_members,
-           count(*) filter (where status = 'canceled' and updated_at >= ${`${monthStart} 00:00 Europe/Amsterdam`}::timestamptz and updated_at < ${`${nextStart} 00:00 Europe/Amsterdam`}::timestamptz)::int as churned
+    select count(*) filter (where created_at >= ${at(start)}::timestamptz and created_at < ${at(end)}::timestamptz)::int as new_members,
+           count(*) filter (where status = 'canceled' and updated_at >= ${at(start)}::timestamptz and updated_at < ${at(end)}::timestamptz)::int as churned
     from memberships`);
 
-  // ---- per-month facts for this month and the one before
-  const facts = async (start: string, end: string) => {
+  // ---- facts for the range and the one before
+  const facts = async (from: string, to: string) => {
     const [row] = await q<{
       guests: number;
+      new_faces: number;
       returning: number;
       held_sold: number;
       held_capacity: number;
@@ -313,108 +365,89 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       no_shows: number;
       bookings: number;
       answered: number;
-      planned_cities: number;
-      held_cities: number;
       open_capacity: number;
     }>(sql`
       with m as (
         select b.*, e.starts_at, e.city, e.capacity
         from bookings b join events e on e.id = b.event_id
-        where ${sql.raw(PAID)} and e.starts_at >= ${start}::date and e.starts_at < ${end}::date
+        where ${sql.raw(PAID)} and e.starts_at >= ${at(from)}::timestamptz and e.starts_at < ${at(to)}::timestamptz
       ), g as (
-        select lower(trim(b.email)) as email, min(e.starts_at) as starts_at
+        select lower(trim(b.email)) as email, min(e.starts_at) as first_at, max(e.starts_at) as last_at
         from bookings b join events e on e.id = b.event_id
-        where ${sql.raw(SEATED)} and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at >= ${start}::date and e.starts_at < ${end}::date
+        where ${sql.raw(SEATED)} and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at >= ${at(from)}::timestamptz and e.starts_at < ${at(to)}::timestamptz
         group by 1
+      ), ev as (
+        select * from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
+          and starts_at >= ${at(from)}::timestamptz and starts_at < ${at(to)}::timestamptz
       )
       select
         (select count(*) from g)::int as guests,
-        (select count(*) from g where ${sql.raw(earlierVisit("g.email", "g.starts_at"))})::int as returning,
-        (select coalesce(sum(spots_sold), 0) from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
-          and starts_at >= ${start}::date and starts_at < ${end}::date and starts_at < now())::int as held_sold,
-        (select coalesce(sum(capacity), 0) from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
-          and starts_at >= ${start}::date and starts_at < ${end}::date and starts_at < now())::int as held_capacity,
+        (select count(*) from g where not ${sql.raw(earlierVisit("g.email", "g.first_at"))})::int as new_faces,
+        (select count(*) from g where ${sql.raw(earlierVisit("g.email", "g.last_at"))})::int as returning,
+        (select coalesce(sum(spots_sold), 0) from ev where starts_at < now())::int as held_sold,
+        (select coalesce(sum(capacity), 0) from ev where starts_at < now())::int as held_capacity,
         (select coalesce(sum(seats), 0) from m where starts_at < now())::int as held_seats,
         (select coalesce(sum(seats), 0) from m where no_show_at is not null)::int as no_shows,
         (select count(*) from m where amount_cents > 0 or membership_id is not null)::int as bookings,
         (select count(*) from m where coalesce(nullif(trim(intro_ask_me_about), ''), nullif(trim(intro_favorite_spot), ''), nullif(trim(intro_into_now), '')) is not null)::int as answered,
-        (select count(distinct city) from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
-          and starts_at >= ${start}::date and starts_at < ${end}::date)::int as planned_cities,
-        (select count(distinct city) from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
-          and starts_at >= ${start}::date and starts_at < ${end}::date and starts_at < now())::int as held_cities,
-        (select coalesce(sum(greatest(capacity - spots_sold, 0)), 0) from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
-          and starts_at >= greatest(now(), ${start}::date) and starts_at < ${end}::date)::int as open_capacity`);
+        (select coalesce(sum(greatest(capacity - spots_sold, 0)), 0) from ev where starts_at >= now())::int as open_capacity`);
     return row!;
   };
-  const [f, fp] = await Promise.all([facts(monthStart, nextStart), facts(prevStart, monthStart)]);
+  const [f, fp] = await Promise.all([facts(start, end), facts(prevStart, start)]);
 
-  // ---- repeat rate: all guests up to the end of the month, 2+ different Sundays
-  const repeat = async (end: string) => {
-    const [r] = await q<{ total: number; repeaters: number }>(sql`
-      select count(*)::int as total, count(*) filter (where n >= 2)::int as repeaters
-      from (select lower(b.email), count(distinct b.event_id) as n
-            from bookings b join events e on e.id = b.event_id
-            where ${sql.raw(PAID)} and e.starts_at < ${end}::date group by 1) t`);
-    return r ? ratio(r.repeaters, r.total) : null;
-  };
-
-  // ---- everyone who signed up anywhere, counted from their first signup
-  const [wl] = await q<{ total: number; new_month: number; new_prev: number }>(sql`
+  // ---- everyone who signed up anywhere, counted from their first signup.
+  // While the range runs, the range before counts the same number of days.
+  const [wl] = await q<{ total: number; new_range: number; new_prev: number }>(sql`
     with firsts as (select email, min(at) as created_at from ${sql.raw(PEOPLE)} p group by 1)
     select count(*)::int as total,
-           count(*) filter (where created_at >= ${monthStart}::date and created_at < ${nextStart}::date)::int as new_month,
-           count(*) filter (where created_at >= ${prevStart}::date and created_at < least(${monthStart}::date,
-             ${prevStart}::date + (now() - ${monthStart}::date)))::int as new_prev
-    from firsts where created_at < ${nextStart}::date`);
+           count(*) filter (where created_at >= ${at(start)}::timestamptz and created_at < ${at(end)}::timestamptz)::int as new_range,
+           count(*) filter (where created_at >= ${at(prevStart)}::timestamptz and created_at < least(${at(start)}::timestamptz,
+             ${at(prevStart)}::timestamptz + (now() - ${at(start)}::timestamptz)))::int as new_prev
+    from firsts where created_at < ${at(end)}::timestamptz`);
 
   // ---- ad spend (by spend date) vs tickets booked (by booking date)
-  const spendRows = await q<{ month: string; spend: number }>(sql`
-    select to_char(day, 'YYYY-MM') as month, sum(spend_cents)::int as spend from ad_spend_daily group by 1`).catch(() => []);
-  const spendByMonth = new Map(spendRows.map((r) => [r.month, r.spend]));
-  const hasAdSpend = spendRows.length > 0;
-  const booked = await q<{ month: string; seats: number; revenue: number }>(sql`
-    select to_char(b.created_at at time zone ${tz}, 'YYYY-MM') as month, sum(b.seats)::int as seats, sum(b.amount_cents)::int as revenue
-    from bookings b where b.payment_status = 'paid' and b.amount_cents > 0 group by 1`);
-  const bookedByMonth = new Map(booked.map((r) => [r.month, r]));
-  const cpt = (m: string) => {
-    const s = spendByMonth.get(m);
-    const t = bookedByMonth.get(m)?.seats ?? 0;
-    return hasAdSpend && s !== undefined && t > 0 ? s / t : null;
-  };
-  const roas = (m: string) => {
-    const s = spendByMonth.get(m);
-    return hasAdSpend && s ? (bookedByMonth.get(m)?.revenue ?? 0) / s : null;
-  };
+  const daySpend = await q<{ day: string; spend: number }>(sql`
+    select day::text as day, sum(spend_cents)::int as spend from ad_spend_daily group by 1`).catch(() => [] as { day: string; spend: number }[]);
+  const hasAdSpend = daySpend.length > 0;
+  // A day without ads has no row, so "known through" is the day before the last import, or the last day with spend.
+  const [through] = await q<{ day: string | null; stale: boolean | null }>(sql`
+    with t as (select greatest(max(day), (max(updated_at) at time zone ${tz})::date - 1) as day from ad_spend_daily)
+    select day::text as day, day < (now() at time zone ${tz})::date - 2 as stale from t`).catch(() => [{ day: null, stale: null }]);
+  const adSpendThrough = through?.day ?? null;
+  const adSpendStale = through?.stale ?? false;
+  const spendKnown = hasAdSpend && !(includesNow && adSpendStale);
+  const roasOf = (t: { booked_revenue: number; spend: number | null }) => (hasAdSpend && t.spend ? t.booked_revenue / t.spend : null);
+  const cptRange = spendKnown && cur.spend !== null && cur.booked_seats > 0 ? cur.spend / cur.booked_seats : null;
 
   // ---- unit economics, all time
   const [u] = await q<{ seats: number; revenue: number; guests: number }>(sql`
     select coalesce(sum(b.seats), 0)::int as seats, coalesce(sum(b.amount_cents), 0)::int as revenue, count(distinct lower(b.email))::int as guests
     from bookings b where b.payment_status = 'paid' and b.amount_cents > 0 and b.created_at >= ${SINCE}::date`);
-  const totalSpend = spendRows.reduce((sum, r) => sum + r.spend, 0);
-  const firstSpendMonth = spendRows.map((r) => r.month).sort()[0];
-  const [acquired] = firstSpendMonth
+  const totalSpend = daySpend.reduce((sum, r) => sum + r.spend, 0);
+  const firstSpendDay = daySpend.map((r) => r.day).sort()[0];
+  const [acquired] = firstSpendDay
     ? await q<{ n: number }>(sql`
         select count(*)::int as n from (
           select lower(email), min(created_at) as first_at from bookings where payment_status = 'paid' and amount_cents > 0 group by 1
-        ) t where first_at >= ${`${firstSpendMonth}-01`}::date`)
+        ) t where first_at >= ${firstSpendDay}::date`)
     : [{ n: 0 }];
   const avgPrice = u && u.seats > 0 ? u.revenue / u.seats : 1000;
   const ticketsPerGuest = u && u.guests > 0 ? u.seats / u.guests : 0;
-  const curCpt = cpt(month);
 
-  // ---- funnel: PostHog (30 days) and waitlist -> first booking
-  const until = new Date();
-  const since = new Date(until.getTime() - 30 * 86_400_000);
+  // ---- funnel over the range (up to now): PostHog and waitlist -> first booking
+  const until = new Date(Math.min(Date.now(), new Date(`${end}T00:00:00Z`).getTime()));
+  const since = new Date(`${start}T00:00:00Z`);
+  const stamp = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
   const [posthog, [wf]] = await Promise.all([
-    getFunnelPeople(since.toISOString().slice(0, 19).replace("T", " "), until.toISOString().slice(0, 19).replace("T", " ")).catch(() => null),
+    getFunnelPeople(stamp(since), stamp(until)).catch(() => null),
     q<{ signups: number; booked: number }>(sql`
       select count(distinct lower(w.email))::int as signups,
              count(distinct lower(w.email)) filter (where exists (
                select 1 from bookings b where lower(b.email) = lower(w.email) and b.payment_status = 'paid' and b.amount_cents > 0 and b.created_at >= w.created_at))::int as booked
-      from waitlist_signups w where w.created_at > now() - interval '30 days'`),
+      from waitlist_signups w where w.created_at >= ${at(start)}::timestamptz and w.created_at < ${at(end)}::timestamptz`),
   ]);
 
-  // ---- channels this month (by booking date), from the stored attribution
+  // ---- channels in the range (by booking date), from the stored attribution
   const channelRows = await q<{ channel: string; campaign: string | null; bookings: number; seats: number; revenue: number }>(sql`
     with t as (
       select b.id, b.seats, b.amount_cents,
@@ -424,7 +457,7 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       left join customers c on lower(c.email) = lower(b.email)
       left join lateral (select payload from booking_events be where be.booking_id = b.id and be.type = 'checkout_utm' limit 1) u on true
       where b.payment_status = 'paid' and b.amount_cents > 0
-        and b.created_at > now() - make_interval(days => ${periodDays}::int)
+        and b.created_at >= ${at(start)}::timestamptz and b.created_at < ${at(end)}::timestamptz
     )
     select
       case
@@ -439,7 +472,7 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
     from t group by 1, 2`);
   const campaignSpend = await q<{ campaign_id: string; campaign_name: string; spend: number }>(sql`
     select campaign_id, campaign_name, sum(spend_cents)::int as spend from ad_spend_daily
-    where day > current_date - ${periodDays}::int group by 1, 2`).catch(() => []);
+    where day >= ${start}::date and day < ${end}::date group by 1, 2`).catch(() => []);
   const spendFor = (campaign: string | null) => {
     if (!campaign) return undefined;
     const hit = campaignSpend.find((c) => c.campaign_id === campaign || c.campaign_name === campaign);
@@ -461,59 +494,28 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
     row.revenueCents += r.revenue;
     channelMap.set(label, row);
   }
-  // Campaigns that spent but sold nothing this month still belong on the list.
+  // Campaigns that spent but sold nothing still belong on the list.
   for (const c of campaignSpend) {
     const label = `Meta: ${c.campaign_name}`;
     if (!channelMap.has(label) && c.spend > 0) channelMap.set(label, { channel: label, bookings: 0, seats: 0, revenueCents: 0, spendCents: c.spend });
   }
   const channels = [...channelMap.values()].sort((a, b) => b.seats - a.seats || (b.spendCents ?? 0) - (a.spendCents ?? 0));
 
-  // ---- cities
-  const cityRows = await q<{
-    city: string;
-    held: number;
-    held_sold: number;
-    held_capacity: number;
-    seats: number;
-    revenue: number;
-    waitlist: number;
-    next_at: Date | null;
-    next_sold: number | null;
-    next_capacity: number | null;
-  }>(sql`
-    with cities as (select distinct city from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)})
-    select ci.city,
-      (select count(*) from events e where e.city = ci.city and e.workflow_status = 'published' and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at < now())::int as held,
-      (select coalesce(sum(spots_sold), 0) from events e where e.city = ci.city and e.workflow_status = 'published' and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at < now())::int as held_sold,
-      (select coalesce(sum(capacity), 0) from events e where e.city = ci.city and e.workflow_status = 'published' and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at < now())::int as held_capacity,
-      (select coalesce(sum(b.seats), 0) from bookings b join events e on e.id = b.event_id where e.city = ci.city and e.experience_type in ${sql.raw(SUNDAYS)} and ${sql.raw(PAID)})::int as seats,
-      (select coalesce(sum(b.amount_cents), 0) from bookings b join events e on e.id = b.event_id where e.city = ci.city and e.experience_type in ${sql.raw(SUNDAYS)} and ${sql.raw(PAID)})::int as revenue,
-      (select count(distinct p.email) from ${sql.raw(PEOPLE)} p where lower(p.city) = lower(ci.city))::int as waitlist,
-      n.starts_at as next_at, n.spots_sold as next_sold, n.capacity as next_capacity
-    from cities ci
-    left join lateral (select starts_at, spots_sold, capacity from events e where e.city = ci.city and e.workflow_status = 'published'
-      and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at > now() order by e.starts_at limit 1) n on true
-    order by seats desc`);
-  const cities: CityRow[] = cityRows.map((r) => ({
-    city: r.city,
-    held: r.held,
-    seats: r.seats,
-    fill: ratio(r.held_sold, r.held_capacity),
-    revenueCents: r.revenue,
-    waitlist: r.waitlist,
-    next: r.next_at ? { date: new Date(r.next_at).toISOString(), sold: r.next_sold ?? 0, capacity: r.next_capacity ?? 0 } : null,
-  }));
+  // ---- fill over every Sunday held so far (for the expected seats)
+  const [allHeld] = await q<{ sold: number; capacity: number }>(sql`
+    select coalesce(sum(spots_sold), 0)::int as sold, coalesce(sum(capacity), 0)::int as capacity from events
+    where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)} and starts_at < now()`);
 
-  // ---- the chosen month per city
-  const cityMonthRows = await q<{ city: string; sundays: number; seats: number; capacity: number; guests: number; returning: number; revenue: number; waitlist: number }>(sql`
+  // ---- per city over the range
+  const cityRows = await q<{ city: string; sundays: number; seats: number; capacity: number; guests: number; new_faces: number; returning: number; revenue: number; waitlist: number }>(sql`
     with ev as (
       select id, city, capacity, starts_at from events
       where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)}
-        and starts_at >= ${`${monthStart} 00:00 Europe/Amsterdam`}::timestamptz and starts_at < ${`${nextStart} 00:00 Europe/Amsterdam`}::timestamptz
+        and starts_at >= ${at(start)}::timestamptz and starts_at < ${at(end)}::timestamptz
     ), g as (
-      select distinct on (lower(trim(b.email)), ev.city) lower(trim(b.email)) as email, ev.city, ev.starts_at
+      select lower(trim(b.email)) as email, ev.city, min(ev.starts_at) as first_at, max(ev.starts_at) as last_at
       from bookings b join ev on ev.id = b.event_id where ${sql.raw(SEATED)}
-      order by lower(trim(b.email)), ev.city, ev.starts_at
+      group by 1, 2
     )
     select c.city,
       (select count(*) from ev where ev.city = c.city)::int as sundays,
@@ -521,16 +523,17 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       (select coalesce(sum(b.seats), 0) from bookings b join ev on ev.id = b.event_id where ev.city = c.city and ${sql.raw(SEATED)})::int as seats,
       (select coalesce(sum(b.amount_cents), 0) from bookings b join ev on ev.id = b.event_id where ev.city = c.city and ${sql.raw(PAID)})::int as revenue,
       (select count(*) from g where g.city = c.city)::int as guests,
-      (select count(*) from g where g.city = c.city and ${sql.raw(earlierVisit("g.email", "g.starts_at"))})::int as returning,
+      (select count(*) from g where g.city = c.city and not ${sql.raw(earlierVisit("g.email", "g.first_at"))})::int as new_faces,
+      (select count(*) from g where g.city = c.city and ${sql.raw(earlierVisit("g.email", "g.last_at"))})::int as returning,
       (select count(distinct p.email) from ${sql.raw(PEOPLE)} p where lower(p.city) = lower(c.city))::int as waitlist
     from (select distinct city from ev) c
     order by seats desc, c.city`);
-  const cityMonth: CityMonthRow[] = cityMonthRows.map((r) => ({
+  const cities: CityRangeRow[] = cityRows.map((r) => ({
     city: r.city,
     sundays: r.sundays,
     seats: r.seats,
     capacity: r.capacity,
-    newFaces: r.guests - r.returning,
+    newFaces: r.new_faces,
     returning: r.returning,
     revenueCents: r.revenue,
     waitlist: r.waitlist,
@@ -561,6 +564,15 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       count(*) filter (where again_at is not null)::int as "backEver",
       max(extract(day from now() - first_at))::int as matured
     from again group by 1 order by 1`);
+  // Everyone who sat at a table: did they book another Sunday within 60
+  // days? Known as soon as they book; those still inside their 60 days can still come.
+  const [cb] = await q<{ base: number; back: number; open: number }>(sql`
+    ${sql.raw(SAT)}
+    select count(*)::int as base,
+      count(*) filter (where again_at <= first_at + interval '60 days')::int as back,
+      count(*) filter (where again_at is null and first_at > now() - interval '60 days')::int as open
+    from again`);
+  const comeBack = { back: cb?.back ?? 0, base: cb?.base ?? 0, open: cb?.open ?? 0, rate: ratio(cb?.back ?? 0, cb?.base ?? 0) };
   const retentionCities = await q<{ city: string; guests: number; back: number }>(sql`
     ${sql.raw(SAT)}
     select city, count(*)::int as guests, count(*) filter (where again_at is not null)::int as back
@@ -575,67 +587,49 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
     where not a.has_next and a.email !~ '@example\.(com|org|net)$'
     order by a.last_at desc, a.email`);
 
-  // ---- bookings per week (12) and per day (8 weeks), by the day they were made
-  const weeks = (
-    await q<{ week: string; seats: number; revenue: number }>(sql`
-      select to_char(w, 'YYYY-MM-DD') as week, coalesce(sum(b.seats), 0)::int as seats, coalesce(sum(b.amount_cents), 0)::int as revenue
-      from generate_series(date_trunc('week', now() at time zone ${tz}) - interval '11 weeks', date_trunc('week', now() at time zone ${tz}), interval '1 week') w
-      left join bookings b on b.payment_status = 'paid' and b.amount_cents > 0 and date_trunc('week', b.created_at at time zone ${tz}) = w
-      group by 1 order by 1`)
-  ).map((r) => ({ week: r.week, seats: r.seats, revenueCents: r.revenue }));
-  // The chart shows twice the chosen period: per day, or per week for a year.
-  const byWeek = periodDays > 60;
-  const span = Math.max(14, periodDays * 2);
-  const seriesRows = await q<{ day: string; seats: number }>(
-    byWeek
-      ? sql`
-    select to_char(w, 'YYYY-MM-DD') as day, coalesce(sum(b.seats), 0)::int as seats
-    from generate_series(date_trunc('week', now() at time zone ${tz}) - interval '51 weeks', date_trunc('week', now() at time zone ${tz}), interval '1 week') w
-    left join bookings b on b.payment_status = 'paid' and b.amount_cents > 0 and date_trunc('week', b.created_at at time zone ${tz}) = w
-    group by 1 order by 1`
-      : sql`
+  // ---- bookings and ad costs in the range: per day up to three months, else per week
+  const byWeek = span > 3;
+  const seriesEnd = end < addDays(now, 1) ? end : addDays(now, 1);
+  // At least 30 days (or 12 weeks), so the start of a month isn't one lonely bar; days before the range show faint.
+  const minStart = addDays(seriesEnd, byWeek ? -84 : -30);
+  const seriesStart = start < minStart ? start : minStart;
+  const step = sql.raw(byWeek ? "'week'" : "'day'");
+  const seriesRows =
+    seriesStart < seriesEnd
+      ? await q<{ day: string; seats: number }>(sql`
     select to_char(d, 'YYYY-MM-DD') as day, coalesce(sum(b.seats), 0)::int as seats
-    from generate_series((now() at time zone ${tz})::date - (${span}::int - 1), (now() at time zone ${tz})::date, interval '1 day') d
-    left join bookings b on b.payment_status = 'paid' and b.amount_cents > 0 and (b.created_at at time zone ${tz})::date = d::date
-    group by 1 order by 1`,
-  );
-  const daySpend = await q<{ day: string; spend: number }>(sql`
-    select day::text as day, sum(spend_cents)::int as spend from ad_spend_daily where day >= current_date - 400 group by 1`).catch(() => []);
-  // A day without ads has no row, so "known through" is the day before the last import, or the last day with spend.
-  const [through] = await q<{ day: string | null; stale: boolean | null }>(sql`
-    with t as (select greatest(max(day), (max(updated_at) at time zone ${tz})::date - 1) as day from ad_spend_daily)
-    select day::text as day, day < (now() at time zone ${tz})::date - 2 as stale from t`).catch(() => [{ day: null, stale: null }]);
-  const adSpendThrough = through?.day ?? null;
-  const adSpendStale = through?.stale ?? false;
+    from generate_series(date_trunc(${step}, ${seriesStart}::date), ${addDays(seriesEnd, -1)}::date, ${sql.raw(byWeek ? "interval '1 week'" : "interval '1 day'")}) d
+    left join bookings b on b.payment_status = 'paid' and b.amount_cents > 0 and date_trunc(${step}, b.created_at at time zone ${tz}) = d
+    group by 1 order by 1`)
+      : [];
   const spendByDay = new Map(daySpend.map((r) => [r.day, r.spend]));
-  const addDays = (iso: string, n: number) => new Date(new Date(`${iso}T12:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
-  const points: DayPoint[] = seriesRows.map((r) => {
-    if (!adSpendThrough || r.day > adSpendThrough) return { day: r.day, seats: r.seats, spendCents: null };
+  const series: DayPoint[] = seriesRows.map((r) => {
+    const within = addDays(r.day, byWeek ? 7 : 1) > start;
+    if (!adSpendThrough || r.day > adSpendThrough) return { day: r.day, inRange: within, seats: r.seats, spendCents: null };
     let spend = 0;
     for (let i = 0; i < (byWeek ? 7 : 1); i++) spend += spendByDay.get(addDays(r.day, i)) ?? 0;
-    return { day: r.day, seats: r.seats, spendCents: spend };
+    return { day: r.day, inRange: within, seats: r.seats, spendCents: spend };
   });
-  const [pr] = await q<{ seats: number; revenue: number; seats_prev: number; revenue_prev: number }>(sql`
-    select coalesce(sum(seats) filter (where created_at > now() - make_interval(days => ${periodDays}::int)), 0)::int as seats,
-           coalesce(sum(amount_cents) filter (where created_at > now() - make_interval(days => ${periodDays}::int)), 0)::int as revenue,
-           coalesce(sum(seats) filter (where created_at <= now() - make_interval(days => ${periodDays}::int)), 0)::int as seats_prev,
-           coalesce(sum(amount_cents) filter (where created_at <= now() - make_interval(days => ${periodDays}::int)), 0)::int as revenue_prev
-    from bookings where payment_status = 'paid' and amount_cents > 0 and created_at > now() - make_interval(days => ${periodDays * 2}::int)`);
-  const [ps] = await q<{ spend: number | null }>(sql`
-    select sum(spend_cents)::int as spend from ad_spend_daily where day > current_date - ${periodDays}::int`).catch(() => [{ spend: null }]);
-  const periodSpend = adSpendThrough && !adSpendStale ? (ps?.spend ?? 0) : null;
+  const rangeSpend = spendKnown ? (cur.spend ?? 0) : null;
 
-  // ---- the Sundays still to come
+  // ---- the Sundays still to come, and the ones held in the range
   const upcoming = await q<UpcomingRow>(sql`
     select id::text as id, city, starts_at::text as date, spots_sold::int as sold, capacity::int as capacity,
       greatest(0, ceil(extract(epoch from starts_at - now()) / 86400))::int as "daysLeft"
     from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)} and starts_at > now()
     order by starts_at limit 12`);
+  const held = await q<HeldRow>(sql`
+    select e.id::text as id, e.city, e.starts_at::text as date, e.spots_sold::int as sold, e.capacity::int as capacity,
+      (select v.name from event_venues ev join venues v on v.id = ev.venue_id where ev.event_id = e.id order by ev.position limit 1) as venue,
+      (select coalesce(sum(b.seats), 0) from bookings b where b.event_id = e.id and ${sql.raw(SEATED)} and b.no_show_at is not null)::int as "noShows"
+    from events e where e.workflow_status = 'published' and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at < now()
+      and e.starts_at >= ${at(start)}::timestamptz and e.starts_at < ${at(end)}::timestamptz
+    order by e.starts_at desc`);
   const [memberKinds] = await q<{ paying: number; complimentary: number }>(sql`
     select count(*) filter (where not complimentary)::int as paying, count(*) filter (where complimentary)::int as complimentary
     from memberships where status <> 'canceled'`).catch(() => [{ paying: 0, complimentary: 0 }]);
 
-  // ---- who our guest is (last 90 days)
+  // ---- who our guest is (bookings made in the range)
   const [g] = await q<{
     a_lt30: number;
     a_30s: number;
@@ -658,7 +652,7 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
             when '25_34' then 30 when '35_44' then 40 when '45_plus' then 50 when '18_24' then 22 else null end) as age_years,
         ${sql.raw(earlierVisit("lower(trim(b.email))", "e.starts_at"))} as returning_guest
       from bookings b join events e on e.id = b.event_id
-      where ${sql.raw(PAID)} and b.amount_cents > 0 and b.created_at > now() - interval '90 days'
+      where ${sql.raw(PAID)} and b.amount_cents > 0 and b.created_at >= ${at(start)}::timestamptz and b.created_at < ${at(end)}::timestamptz
     )
     select
       count(*) filter (where age_years < 30)::int as a_lt30,
@@ -676,81 +670,68 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
       count(*) filter (where returning_guest)::int as returning
     from r`);
 
-  const isCurrent = isCurrentMonth;
-  const fillNow = ratio(f.held_sold, f.held_capacity);
-  const fillPrev = ratio(fp.held_sold, fp.held_capacity);
-  // Expected seats for the month: what's sold, plus the open seats filled
-  // at the average fill of every Sunday held so far.
-  const heldSold = cityRows.reduce((sum, r) => sum + r.held_sold, 0);
-  const heldCapacity = cityRows.reduce((sum, r) => sum + r.held_capacity, 0);
-  const overallFill = ratio(heldSold, heldCapacity);
-  const projected = isCurrent && overallFill !== null ? Math.round((cur?.seats ?? 0) + f.open_capacity * overallFill) : null;
+  // Expected seats while the range runs: what's sold, plus the open seats
+  // filled at the average fill of every Sunday held so far.
+  const overallFill = ratio(allHeld?.sold ?? 0, allHeld?.capacity ?? 0);
+  const projected = end > now && overallFill !== null && f.open_capacity > 0 ? Math.round(cur.seats + f.open_capacity * overallFill) : null;
+  const targets = Array.from({ length: span }, (_, i) => monthlyTargetCents(shiftMonth(range.from, i))).filter((v): v is number => v !== null);
 
   return {
-    month,
-    previousMonth: prev,
-    isCurrentMonth: isCurrent,
+    range,
+    previous,
+    includesNow,
+    bucket,
     kpis: {
-      revenueCents: { value: (cur?.revenue ?? 0) + curMembership, previous: (before?.revenue ?? 0) + prevMembership },
-      ticketRevenueCents: { value: cur?.revenue ?? 0, previous: before?.revenue ?? 0 },
-      membershipRevenueCents: { value: curMembership, previous: prevMembership },
-      targetCents: monthlyTargetCents(month),
+      revenueCents: { value: cur.tickets + cur.membership, previous: prevOr(before.tickets + before.membership) },
+      ticketRevenueCents: { value: cur.tickets, previous: prevOr(before.tickets) },
+      membershipRevenueCents: { value: cur.membership, previous: prevOr(before.membership) },
+      targetCents: targets.length ? targets.reduce((s, v) => s + v, 0) : null,
       mrrCents: { value: membersEnd.mrr, previous: membersStart.mrr },
       members: {
         active: { value: membersEnd.active, previous: membersStart.active },
         new: memberMoves?.new_members ?? 0,
         churned: memberMoves?.churned ?? 0,
       },
-      seats: { value: cur?.seats ?? 0, previous: before?.seats ?? 0 },
+      seats: { value: cur.seats, previous: prevOr(before.seats) },
       projectedSeats: projected,
-      guests: { value: f.guests, previous: fp.guests },
-      repeatRate: { value: await repeat(nextStart), previous: await repeat(monthStart) },
-      fillRate: { value: fillNow, previous: fillPrev },
-      costPerTicketCents: { value: curCpt, previous: cpt(prev) },
-      roas: { value: roas(month), previous: roas(prev) },
+      guests: { value: f.guests, previous: prevOr(fp.guests) },
+      fillRate: { value: ratio(f.held_sold, f.held_capacity), previous: prevOr(ratio(fp.held_sold, fp.held_capacity)) },
+      roas: { value: spendKnown ? roasOf(cur) : null, previous: prevOr(roasOf(before)) },
       waitlistTotal: wl?.total ?? 0,
-      waitlistNew: { value: wl?.new_month ?? 0, previous: wl?.new_prev ?? 0 },
-      cities: { planned: f.planned_cities, held: f.held_cities },
-      noShowRate: { value: ratio(f.no_shows, f.held_seats), previous: ratio(fp.no_shows, fp.held_seats) },
-      answeredRate: { value: ratio(f.answered, f.bookings), previous: ratio(fp.answered, fp.bookings) },
-      newFaces: { value: f.guests - f.returning, previous: fp.guests - fp.returning },
-      returningShare: { value: ratio(f.returning, f.guests), previous: ratio(fp.returning, fp.guests) },
-      comeBack60: (() => {
-        const ripe = cohorts.filter((c) => c.matured >= 60);
-        const base = ripe.reduce((sum, c) => sum + c.guests, 0);
-        const back = ripe.reduce((sum, c) => sum + c.back60, 0);
-        return { rate: ratio(back, base), back, base };
-      })(),
+      waitlistNew: { value: wl?.new_range ?? 0, previous: prevOr(wl?.new_prev ?? 0) },
+      noShowRate: { value: ratio(f.no_shows, f.held_seats), previous: prevOr(ratio(fp.no_shows, fp.held_seats)) },
+      answeredRate: { value: ratio(f.answered, f.bookings), previous: prevOr(ratio(fp.answered, fp.bookings)) },
+      newFaces: { value: f.new_faces, previous: prevOr(fp.new_faces) },
+      returning: f.returning,
+      returningShare: { value: ratio(f.returning, f.guests), previous: prevOr(ratio(fp.returning, fp.guests)) },
+      comeBack,
     },
     hasAdSpend,
     adSpendThrough,
     adSpendStale,
-    months,
+    points,
     sales,
+    leadBucket,
     leadTimes,
-    leadMedianRecent,
-    weeks,
-    series: { bucket: byWeek ? "week" : "day", points },
-    period: {
-      days: periodDays,
-      seats: { value: pr?.seats ?? 0, previous: pr?.seats_prev ?? 0 },
-      revenueCents: { value: pr?.revenue ?? 0, previous: pr?.revenue_prev ?? 0 },
-      spendCents: periodSpend,
-      costPerSeatCents: periodSpend !== null && periodSpend > 0 && (pr?.seats ?? 0) > 0 ? Math.round(periodSpend / pr!.seats) : null,
+    leadMedianRange,
+    series: { bucket: byWeek ? "week" : "day", points: series },
+    booked: {
+      seats: { value: cur.booked_seats, previous: prevOr(before.booked_seats) },
+      revenueCents: { value: cur.booked_revenue, previous: prevOr(before.booked_revenue) },
+      spendCents: rangeSpend,
+      costPerSeatCents: rangeSpend !== null && rangeSpend > 0 && cur.booked_seats > 0 ? Math.round(rangeSpend / cur.booked_seats) : null,
     },
     members: { paying: memberKinds?.paying ?? 0, complimentary: memberKinds?.complimentary ?? 0 },
     retention: {
-      attended: cohorts.reduce((sum, c) => sum + c.guests, 0),
-      cameBack: cohorts.reduce((sum, c) => sum + c.backEver, 0),
       cities: retentionCities,
       winBack: winBackAll.slice(0, 40),
       winBackTotal: winBackAll.length,
     },
     upcoming,
+    held,
     unit: {
       avgPriceCents: Math.round(avgPrice),
-      costPerTicketCents: curCpt,
-      contributionCents: curCpt !== null ? Math.round(avgPrice - curCpt) : null,
+      contributionCents: cptRange !== null ? Math.round(avgPrice - cptRange) : null,
       ticketsPerGuest,
       ltvCents: Math.round(ticketsPerGuest * avgPrice),
       cacCents: hasAdSpend && acquired && acquired.n > 0 ? Math.round(totalSpend / acquired.n) : null,
@@ -758,7 +739,6 @@ export async function getBoardData(month: string, periodDays: BoardPeriod = 30):
     funnel: { posthog, waitlistNew: wf?.signups ?? 0, waitlistBooked: wf?.booked ?? 0 },
     channels,
     cities,
-    cityMonth,
     cohorts,
     guests: {
       age: [

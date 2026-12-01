@@ -147,6 +147,87 @@ function Legend({ items }: { items: { swatch: string; label: string }[] }) {
   );
 }
 
+/** Tickets bought per month, by the day they paid. */
+function SalesChart({ data }: { data: BoardData }) {
+  const max = Math.max(1, ...data.sales.map((m) => m.seats));
+  return (
+    <Panel title="Verkocht per maand" aside="op aankoopdatum">
+      <div className="flex h-40 items-end gap-2">
+        {data.sales.map((m) => (
+          <div key={m.month} className="flex h-full flex-1 flex-col justify-end" title={`${monthName(m.month)}: ${m.seats} plekken verkocht, ${euro(m.revenueCents)}`}>
+            <span className="mb-1 text-center text-[11px] tabular-nums text-wine/70">{m.seats > 0 ? m.seats : ""}</span>
+            <div className="rounded-t bg-burgundy" style={{ height: `${(m.seats / max) * 85}%`, minHeight: m.seats > 0 ? 2 : 0 }} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 flex gap-2 text-center text-[11px] text-wine/50">
+        {data.sales.map((m) => (
+          <span key={m.month} className={`flex-1 ${m.month === data.month ? "font-semibold text-wine" : ""}`}>
+            {monthShort(m.month)}
+            <span className="block tabular-nums text-wine/70">{m.revenueCents > 0 ? euro(m.revenueCents) : ""}</span>
+          </span>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+/** Per Sunday month: how many days before the Sunday its tickets were bought.
+ * Box p25 to p75, line at the median, whiskers to the first and last ticket. */
+function LeadTimeChart({ data }: { data: BoardData }) {
+  const rows = data.leadTimes;
+  const axis = Math.max(28, Math.ceil(Math.max(0, ...rows.map((r) => r.max)) / 14) * 14);
+  const x = (days: number) => `${(Math.min(days, axis) / axis) * 100}%`;
+  const ticks = Array.from({ length: axis / 14 + 1 }, (_, i) => i * 14);
+  const recent = data.leadMedianRecent;
+  return (
+    <Panel title="Hoe vroeg boeken ze" aside="dagen voor de zondag">
+      {rows.length === 0 ? (
+        <p className="text-sm text-wine/60">–</p>
+      ) : (
+        <div className="grid grid-cols-[2.5rem_1fr_3rem] items-center gap-x-3 gap-y-2 text-[11px]">
+          {rows.map((r) => {
+            const few = r.tickets < 10;
+            return (
+              <div key={r.month} className="contents" title={`${monthName(r.month)}: ${r.tickets} tickets, mediaan ${r.median} dagen, helft tussen ${r.p25} en ${r.p75}, ${r.min} tot ${r.max}`}>
+                <span className={r.month === data.month ? "font-semibold text-wine" : "text-wine/50"}>{monthShort(r.month)}</span>
+                <span className={`relative h-5 ${few ? "opacity-40" : ""}`}>
+                  <span className="absolute top-1/2 h-px bg-wine/40" style={{ left: x(r.min), width: `calc(${x(r.max)} - ${x(r.min)})` }} />
+                  <span className="absolute top-1 bottom-1 w-px bg-wine/40" style={{ left: x(r.min) }} />
+                  <span className="absolute top-1 bottom-1 w-px bg-wine/40" style={{ left: x(r.max) }} />
+                  <span
+                    className="absolute inset-y-0 rounded-sm border border-burgundy bg-burgundy/20"
+                    style={{ left: x(r.p25), width: `calc(${x(r.p75)} - ${x(r.p25)})`, minWidth: 2 }}
+                  />
+                  <span className="absolute inset-y-0 w-0.5 bg-burgundy" style={{ left: x(r.median) }} />
+                </span>
+                <span className="tabular-nums text-wine">
+                  {r.median} d{few ? <span className="block text-[10px] text-wine/45">{r.tickets} tickets</span> : null}
+                </span>
+              </div>
+            );
+          })}
+          <span />
+          <span className="relative mt-1 h-4 text-wine/45">
+            {ticks.map((t) => (
+              <span key={t} className="absolute -translate-x-1/2 tabular-nums" style={{ left: x(t) }}>
+                {t}
+              </span>
+            ))}
+          </span>
+          <span />
+        </div>
+      )}
+      {recent ? (
+        <p className="mt-4 border-t border-border-subtle pt-3 text-sm text-wine/70">
+          Helft van de tickets verkocht vanaf <span className="font-semibold text-wine">{recent.days} dagen</span> voor de zondag
+          <span className="text-wine/45"> · zondagen afgelopen 90 dagen, {recent.tickets} tickets</span>
+        </p>
+      ) : null}
+    </Panel>
+  );
+}
+
 export function BoardView({
   data,
   feedback,
@@ -410,6 +491,10 @@ export function BoardView({
               ]}
             />
           </Panel>
+        </div>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <SalesChart data={data} />
+          <LeadTimeChart data={data} />
         </div>
       </Section>
 

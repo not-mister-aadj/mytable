@@ -161,7 +161,21 @@ export type BoardData = {
   channels: ChannelRow[];
   cities: CityRangeRow[];
   cohorts: CohortRow[];
-  guests: { age: Share[]; company: Share[]; language: Share[]; newVsReturning: Share[] };
+  guests: {
+    age: Share[];
+    company: Share[];
+    language: Share[];
+    newVsReturning: Share[];
+    /** Per guest who booked in the range, from their waitlist and quiz answers. */
+    people: number;
+    gender: Share[];
+    why: Share[];
+    heardFrom: Share[];
+    wine: Share[];
+    conversation: Share[];
+    tableType: Share[];
+    dietary: Share[];
+  };
 };
 
 export function shiftMonth(month: string, delta: number): string {
@@ -629,6 +643,85 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
     select count(*) filter (where not complimentary)::int as paying, count(*) filter (where complimentary)::int as complimentary
     from memberships where status <> 'canceled'`).catch(() => [{ paying: 0, complimentary: 0 }]);
 
+  // ---- their answers (waitlist, else the quiz), once per guest who booked in the range
+  const answerRows = await q<{ prefs: Record<string, unknown> | null; quiz: Record<string, unknown> | null }>(sql`
+    with r as (
+      select distinct lower(trim(b.email)) as email from bookings b
+      where ${sql.raw(PAID)} and b.amount_cents > 0 and b.created_at >= ${at(start)}::timestamptz and b.created_at < ${at(end)}::timestamptz
+    )
+    select
+      (select w.preferences from waitlist_signups w where lower(trim(w.email)) = r.email order by w.created_at desc limit 1) as prefs,
+      coalesce(
+        (select u.raw_user_meta_data->'jouw_tafel_quiz'->'answers' from auth.users u where lower(trim(u.email)) = r.email limit 1),
+        (select jg.state->'answers' from jouw_tafel_guests jg where lower(trim(jg.email)) = r.email order by jg.created_at desc limit 1)
+      ) as quiz
+    from r`);
+  const pick = (row: (typeof answerRows)[number], waitlistKey: string, quizKey = waitlistKey): unknown => {
+    const fromWaitlist = row.prefs?.[waitlistKey];
+    const empty = fromWaitlist === undefined || fromWaitlist === null || fromWaitlist === "" || (Array.isArray(fromWaitlist) && fromWaitlist.length === 0);
+    return empty ? row.quiz?.[quizKey] : fromWaitlist;
+  };
+  const tally = (values: unknown[], labels: Record<string, string>, multi = false): Share[] => {
+    const counts = new Map<string, number>();
+    let unknown = 0;
+    for (const v of values) {
+      const list = (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v]).map(String).filter((x) => x && x !== "other_text");
+      if (list.length === 0) {
+        unknown++;
+        continue;
+      }
+      for (const item of multi ? list : list.slice(0, 1)) {
+        const label = labels[item] ?? labels.other ?? item;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
+    const sorted = [...counts].sort((a, b) => b[1] - a[1]);
+    const top = sorted.slice(0, 5).map(([label, count]) => ({ label, count }));
+    const rest = sorted.slice(5).reduce((n, [, c]) => n + c, 0);
+    return [...top, ...(rest > 0 ? [{ label: "Overig", count: rest }] : []), ...(unknown > 0 ? [{ label: "Onbekend", count: unknown }] : [])];
+  };
+  // The quiz answers "why" in its own words; the waitlist keeps the older ones.
+  const WHY: Record<string, string> = {
+    discover_wines: "Wijn ontdekken",
+    wines: "Wijn ontdekken",
+    discover_flavours: "Nieuwe smaken",
+    discover_places: "Nieuwe plekken",
+    places: "Nieuwe plekken",
+    no_organise: "Niet zelf regelen",
+    treat: "Zichzelf trakteren",
+    new_city: "Nieuw in de stad",
+    new_people: "Nieuwe mensen",
+    just_fun: "Gewoon gezellig",
+    cosy: "Gewoon gezellig",
+    other: "Anders",
+  };
+  const answers = {
+    people: answerRows.length,
+    gender: tally(answerRows.map((r) => pick(r, "gender")), { female: "Vrouw", male: "Man", other: "Anders", unspecified: "Zegt liever niet" }),
+    why: tally(answerRows.map((r) => pick(r, "why")), WHY, true),
+    heardFrom: tally(answerRows.map((r) => pick(r, "heardFrom")), {
+      instagram: "Instagram",
+      facebook: "Facebook",
+      friends: "Via vrienden",
+      google: "Google",
+      ai: "AI (zoals ChatGPT)",
+      meetup: "Meetup",
+      other: "Anders",
+    }),
+    wine: tally(answerRows.map((r) => pick(r, "wine")), { red: "Rood", white: "Wit", bubbles: "Bubbels", none: "Geen wijn" }),
+    conversation: tally(answerRows.map((r) => pick(r, "conversationStyle", "conversation")), { talker: "Prater", listener: "Luisteraar", both: "Allebei" }),
+    tableType: tally(answerRows.map((r) => pick(r, "tableType")), { mixed: "Gemengd", girls_only: "Girls only", no_preference: "Geen voorkeur" }),
+    dietary: tally(answerRows.map((r) => pick(r, "dietary")), {
+      none: "Geen",
+      vegetarian: "Vegetarisch",
+      vegan: "Veganistisch",
+      gluten_free: "Glutenvrij",
+      lactose_free: "Lactosevrij",
+      nut_allergy: "Notenallergie",
+      other: "Anders",
+    }, true),
+  };
+
   // ---- who our guest is (bookings made in the range)
   const [g] = await q<{
     a_lt30: number;
@@ -762,6 +855,7 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
         { label: "Nieuw", count: g?.new_guests ?? 0 },
         { label: "Terugkerend", count: g?.returning ?? 0 },
       ],
+      ...answers,
     },
   };
 }

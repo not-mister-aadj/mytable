@@ -16,7 +16,7 @@ test("a seat can be shared only when fixed, paid, active, before the start (a me
   const booking = { paymentStatus: "paid", lifecycleStatus: "active", cancelledLateAt: null, noShowAt: null, membershipId: null } as unknown as Parameters<typeof canShareSeat>[0];
   const threeDaysBefore = Date.parse("2026-11-26T10:00:00Z");
   assert.equal(canShareSeat(booking, event, threeDaysBefore), true);
-  assert.equal(canShareSeat(booking, event, Date.parse("2026-11-15T10:00:00Z")), false); // still movable
+  assert.equal(canShareSeat(booking, event, Date.parse("2026-11-15T10:00:00Z")), true); // weeks ahead too
   assert.equal(canShareSeat(booking, event, Date.parse("2026-11-29T13:30:00Z")), false); // started
   assert.equal(canShareSeat({ ...booking, membershipId: "m" }, event, threeDaysBefore), true);
   assert.equal(canShareSeat({ ...booking, cancelledLateAt: new Date() }, event, threeDaysBefore), false);

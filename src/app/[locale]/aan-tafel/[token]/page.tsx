@@ -541,31 +541,34 @@ async function TablePageBody({ page, token, locale, t }: { page: TablePage; toke
       <Picks page={page} venueName={venueName} t={t} />
     </>
   );
+  const seatCopy = {
+    ...t.fixed,
+    shareMessage: t.fixed.shareMessage.replace("{day}", longDate(page.startsAt, locale === "en" ? "en" : "nl")).replace("{city}", page.city),
+    // A member's own seat, or a free one: no money to lose by cancelling.
+    messageHint:
+      page.memberSeat || page.paidCents <= 0
+        ? t.fixed.messageHintMember
+        : t.fixed.messageHint.replace("{price}", `€${(page.paidCents / 100).toFixed(2).replace(/[.,]00$/, "").replace(".", ",")}`),
+  };
   const tailBlock = (
     <>
       <p className="px-1 text-xs text-wine/50">{t.footer}</p>
-      {page.started ? null : page.seat === "member" ? (
-        <CancelLate token={token} copy={t.cancel} />
-      ) : page.seat === "movable" ? (
-        <p className="px-1">
-          <Link href={`${locale === "en" ? "/en" : ""}/aan-tafel/${encodeURIComponent(token)}/verzetten`} className="text-xs text-wine/50 underline underline-offset-4 hover:text-burgundy">
-            {t.move}
-          </Link>
-        </p>
+      {page.started ? null : page.seat === "fixed" ? (
+        <SeatFixed token={token} linkOpen={page.shareLinkOpen} copy={seatCopy} />
       ) : (
-        <SeatFixed
-          token={token}
-          linkOpen={page.shareLinkOpen}
-          copy={{
-            ...t.fixed,
-            shareMessage: t.fixed.shareMessage.replace("{day}", longDate(page.startsAt, locale === "en" ? "en" : "nl")).replace("{city}", page.city),
-            // A member's own seat, or a free one: no money to lose by cancelling.
-            messageHint:
-              page.memberSeat || page.paidCents <= 0
-                ? t.fixed.messageHintMember
-                : t.fixed.messageHint.replace("{price}", `€${(page.paidCents / 100).toFixed(2).replace(/[.,]00$/, "").replace(".", ",")}`),
-          }}
-        />
+        <>
+          {/* Passing the seat on works until the Sunday starts. */}
+          <SeatFixed token={token} linkOpen={page.shareLinkOpen} copy={seatCopy} handOverOnly />
+          {page.seat === "member" ? (
+            <CancelLate token={token} copy={t.cancel} />
+          ) : (
+            <p className="px-1">
+              <Link href={`${locale === "en" ? "/en" : ""}/aan-tafel/${encodeURIComponent(token)}/verzetten`} className="text-xs text-wine/50 underline underline-offset-4 hover:text-burgundy">
+                {t.move}
+              </Link>
+            </p>
+          )}
+        </>
       )}
     </>
   );

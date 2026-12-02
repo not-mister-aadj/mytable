@@ -5,7 +5,6 @@ import { getDb } from "@/db/index";
 import { bookingEvents, bookings, events } from "@/db/schema";
 import { ensureAuthUserForEmail } from "@/lib/auth/ensure-auth-user-for-email";
 import { tableLanguage } from "@/lib/jouw-tafel/groups-logic";
-import { canReschedule } from "@/lib/jouw-tafel/reschedule-logic";
 import { handOverSeat } from "@/lib/seat-handover";
 import { getTokenSecrets } from "@/lib/sunday-table-intro";
 import { buttonMail, longDate, sendSundayMail } from "@/lib/admin/sunday-mails";
@@ -37,7 +36,6 @@ export function canShareSeat(booking: Booking, event: Event, now: number): boole
     booking.lifecycleStatus === "active" &&
     !booking.cancelledLateAt &&
     !booking.noShowAt &&
-    !canReschedule(event.startsAt, now) &&
     event.startsAt.getTime() > now
   );
 }

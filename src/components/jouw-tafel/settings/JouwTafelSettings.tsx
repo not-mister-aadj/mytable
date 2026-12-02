@@ -1231,6 +1231,14 @@ export function JouwTafelSettings({
           ) : (
             <p className="mt-5 text-[0.92rem] leading-relaxed text-wine/70">{s.reservations.whereNote}</p>
           )}
+          {sheet.booking.tablePath ? (
+            <Link
+              href={`${locale === "en" ? `/en${sheet.booking.tablePath}` : sheet.booking.tablePath}#plek-doorgeven`}
+              className={`${secondaryButton} mt-5`}
+            >
+              {locale === "en" ? "Pass on your seat" : "Geef je plek door"}
+            </Link>
+          ) : null}
           {sheet.booking.isMemberSeat ? (
             sheet.booking.cancellable ? (
               confirmCancel ? (

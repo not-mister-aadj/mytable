@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { cancelLateAction, handOverSeatAction, revokeSeatLinkAction, savePlusOneAction, shareSeatLinkAction, shareTableIntroAction } from "@/app/[locale]/aan-tafel/[token]/actions";
 import { CANCEL_REASONS, type CancelReason } from "@/lib/cancel-reasons";
 import { SundayTableIntroForm } from "@/components/booking/SundayTableIntroForm";
@@ -331,7 +331,18 @@ const choice = "w-full rounded-2xl border border-burgundy/40 bg-white px-4 py-3 
  * table is made around them, so the first choice is someone in their place;
  * else they tell us what happened, and give up the seat.
  */
-export function SeatFixed({ token, copy, linkOpen = false }: { token: string; copy: SeatFixedCopy; linkOpen?: boolean }) {
+export function SeatFixed({
+  token,
+  copy,
+  linkOpen = false,
+  handOverOnly = false,
+}: {
+  token: string;
+  copy: SeatFixedCopy;
+  linkOpen?: boolean;
+  /** Before the seat is fixed: only "Geef mijn plek door", no cancelling. */
+  handOverOnly?: boolean;
+}) {
   const router = useRouter();
   const [view, setView] = useState<"closed" | "main" | "share" | "handOver" | "message" | "handedOver">("closed");
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -357,6 +368,14 @@ export function SeatFixed({ token, copy, linkOpen = false }: { token: string; co
       router.refresh();
     });
   };
+  // From "Geef je plek door" in their account: straight to the link to share.
+  useEffect(() => {
+    if (window.location.hash !== "#plek-doorgeven") return;
+    const id = window.setTimeout(openShare, 0);
+    return () => window.clearTimeout(id);
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const copyLink = async () => {
     if (!shareUrl) return;
     try {
@@ -401,8 +420,12 @@ export function SeatFixed({ token, copy, linkOpen = false }: { token: string; co
         </div>
       ) : null}
       <p className="px-1">
-        <button type="button" onClick={() => go("main")} className="text-xs text-wine/50 underline underline-offset-4 hover:text-burgundy">
-          {copy.open}
+        <button
+          type="button"
+          onClick={() => (handOverOnly ? openShare() : go("main"))}
+          className="text-xs text-wine/50 underline underline-offset-4 hover:text-burgundy"
+        >
+          {handOverOnly ? copy.handOver : copy.open}
         </button>
       </p>
       {view !== "closed" ? (

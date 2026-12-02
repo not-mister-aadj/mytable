@@ -118,7 +118,8 @@ export async function getMemberBookings(email: string): Promise<{ upcoming: Memb
   for (const b of upcoming) {
     const venue = revealed.get(b.id) ?? null;
     b.venue = venue;
-    b.tablePath = venue ? await tablePageUrl(b.id, "nl", "").catch(() => null) : null;
+    // Always: the table page is also where they pass their seat on.
+    b.tablePath = await tablePageUrl(b.id, "nl", "").catch(() => null);
   }
   return {
     upcoming,

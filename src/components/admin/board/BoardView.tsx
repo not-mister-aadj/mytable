@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Fragment } from "react";
+import { PACE_STYLE, sundayPace } from "@/lib/admin/pace";
 import { BUCKETS, FIRST_MONTH, monthsIn, shiftMonth } from "@/lib/admin/board-data";
 import type { BoardData, Bucket, Kpi, Range, Share } from "@/lib/admin/board-data";
 import type { FeedbackOverview } from "@/lib/admin/feedback-overview";
@@ -944,10 +945,7 @@ function SundaysTab({ data, cmp, eventHref }: { data: BoardData; cmp: string; ev
                 <EmptyRow cols={7} />
               ) : (
                 data.upcoming.map((u, i) => {
-                  const open = Math.max(0, u.capacity - u.sold);
-                  const needed = open / Math.max(1, u.daysLeft);
-                  const pace = u.recent / 14;
-                  const risk = paceRisk(open, u.capacity, needed, pace, u.daysLeft);
+                  const { open, needed, pace, risk } = sundayPace(u);
                   const month = u.date.slice(0, 7);
                   const newMonth = i === 0 || data.upcoming[i - 1]!.date.slice(0, 7) !== month;
                   return (
@@ -1062,22 +1060,7 @@ function SundaysTab({ data, cmp, eventHref }: { data: BoardData; cmp: string; ev
   );
 }
 
-type PaceRisk = "full" | "ok" | "tight" | "behind";
-const PACE: Record<PaceRisk, { dot: string; text: string; label: string }> = {
-  full: { dot: "bg-emerald-600", text: "text-emerald-700", label: "vol" },
-  ok: { dot: "bg-emerald-600", text: "text-wine", label: "op koers" },
-  tight: { dot: "bg-amber-500", text: "text-wine", label: "krap" },
-  behind: { dot: "bg-red-700", text: "font-semibold text-red-700", label: "achter" },
-};
-
-/** Selling pace (last 14 days) against what is still needed per day. Red only in the last three weeks (before that a slow week is normal) and not for a table that is nearly full. */
-function paceRisk(open: number, capacity: number, needed: number, pace: number, daysLeft: number): PaceRisk {
-  if (open === 0) return "full";
-  if (pace >= needed) return "ok";
-  // A seat or two open on a nearly full table is no alarm.
-  if (pace >= needed * 0.5 || daysLeft > 21 || open <= 2 || open <= capacity * 0.1) return "tight";
-  return "behind";
-}
+const PACE = PACE_STYLE;
 
 function PaceLegend() {
   return (

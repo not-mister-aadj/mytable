@@ -35,11 +35,22 @@ export type UpcomingSunday = {
   visitedBars: Array<{ name: string; guests: number }>;
   /** Whole days from today (Amsterdam) to the Sunday. */
   daysUntil: number;
+  /** Guests seated in a group on the Tafelindeling. */
+  grouped: number;
+  /** Said yes to "Kom je zondag?". */
+  confirmed: number;
+  /** Seats sold for it in the last 14 days (its pace). */
+  recentSeats: number;
 };
+
+export type TodoKind = "location" | "saturday" | "questions" | "full" | "notify" | "pending" | "draft" | "report" | "mail";
 
 export type TodoItem = {
   key: string;
   tone: "urgent" | "soon" | "info";
+  kind: TodoKind;
+  /** The Sunday it is about, for its chip and how soon it is. */
+  sunday: { label: string; daysUntil: number } | null;
   title: string;
   detail: string;
   href: string;
@@ -53,7 +64,19 @@ export type TodayData = {
   /** Clicked away and unchanged since. */
   dismissed: TodoItem[];
   month: { label: string; revenueCents: number; seats: number; targetCents: number | null };
-  recentBookings: Array<{ id: string; name: string; city: string; startsAt: string; createdAt: string; seats: number }>;
+  recentBookings: Array<{
+    id: string;
+    name: string;
+    city: string;
+    startsAt: string;
+    createdAt: string;
+    seats: number;
+    photoUrl: string | null;
+    customerId: string | null;
+    tag: "nieuw" | "terug" | "lid";
+  }>;
+  /** Seats booked per day (Amsterdam), the last 7 days, oldest first; the last one is today. */
+  bookedDays: Array<{ day: string; seats: number; revenueCents: number }>;
 };
 
 const SATURDAY_SUBJECT = `(subject ilike '%groep %' or subject ilike '%group %' or subject ilike '%aanraders%' or subject ilike '%our picks%')`;
@@ -66,7 +89,8 @@ function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((Date.parse(`${toIso}T12:00:00Z`) - Date.parse(`${fromIso}T12:00:00Z`)) / 86_400_000);
 }
 
-export async function getTodayData(eventHref: (id: string, tab?: string) => string, now = new Date()): Promise<TodayData> {
+/** readOnly: leave admin_todos alone (a preview against live data). */
+export async function getTodayData(eventHref: (id: string, tab?: string) => string, now = new Date(), opts: { readOnly?: boolean } = {}): Promise<TodayData> {
   const db = getDb();
   const today = amsterdamDay(now);
 
@@ -85,6 +109,9 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     location_sent: number;
     saturday_sent: number;
     notify_waiting: number;
+    grouped: number;
+    confirmed: number;
+    recent_seats: number;
   }>(sql.raw(`
     select e.id, e.city, e.starts_at, e.capacity,
       (select array_agg(v.name order by ev.position) from event_venues ev join venues v on v.id = ev.venue_id where ev.event_id = e.id) as venue_names,
@@ -101,7 +128,11 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
       count(b.id) filter (where b.cancelled_late_at is null and exists (
         select 1 from email_log l where l.customer_id = b.customer_id
           and l.sent_at > e.starts_at - interval '4 days' and ${SATURDAY_SUBJECT}))::int as saturday_sent,
-      (select count(*) from event_notify_signups n where n.event_id = e.id and n.notified_at is null)::int as notify_waiting
+      (select count(*) from event_notify_signups n where n.event_id = e.id and n.notified_at is null)::int as notify_waiting,
+      count(b.id) filter (where b.cancelled_late_at is null and b.group_id is not null)::int as grouped,
+      count(b.id) filter (where b.cancelled_late_at is null and b.attendance_confirmed_at is not null)::int as confirmed,
+      (select coalesce(sum(r.seats), 0) from bookings r where r.event_id = e.id and r.payment_status = 'paid'
+        and r.created_at >= now() - interval '14 days')::int as recent_seats
     from events e
     left join bookings b on b.event_id = e.id and b.payment_status = 'paid' and b.lifecycle_status = 'active'
     where e.workflow_status = 'published'
@@ -109,7 +140,7 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
       and e.starts_at > now() - interval '6 hours'
     group by e.id
     order by e.starts_at
-    limit 8
+    limit 12
   `));
 
   const sundays: UpcomingSunday[] = sundayRows.map((r) => ({
@@ -129,6 +160,9 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     notifyWaiting: r.notify_waiting,
     visitedBars: [],
     daysUntil: daysBetween(today, amsterdamDay(new Date(r.starts_at))),
+    grouped: r.grouped,
+    confirmed: r.confirmed,
+    recentSeats: r.recent_seats,
   }));
 
   // Where this Sunday's guests sat before: only Sundays they really came to
@@ -164,6 +198,7 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
   }
 
   const todos: Omit<TodoItem, "since">[] = [];
+  const chip = (s: UpcomingSunday) => ({ label: dayLabel(s), daysUntil: s.daysUntil });
   const dayLabel = (s: UpcomingSunday) =>
     `${s.city}, ${new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }).format(new Date(s.startsAt))}`;
 
@@ -172,6 +207,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     if (s.daysUntil <= 7 && s.locationSent < s.guests) {
       todos.push({
         key: `loc-${s.id}`,
+        kind: "location",
+        sunday: chip(s),
         tone: s.daysUntil <= 3 ? "urgent" : "soon",
         title: `Locatiemail ${dayLabel(s)}`,
         detail: `${s.guests - s.locationSent} van ${s.guests} gasten hebben de locatie nog niet`,
@@ -181,6 +218,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     if (s.daysUntil <= 1 && s.saturdaySent < s.guests) {
       todos.push({
         key: `sat-${s.id}`,
+        kind: "saturday",
+        sunday: chip(s),
         tone: "urgent",
         title: `Groepsmail en aanraders ${dayLabel(s)}`,
         detail: `Groepsnummer, tafelgenoten en onze aanraders, de dag ervoor`,
@@ -190,6 +229,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     if (s.daysUntil <= 7 && s.questionsOpen > 0) {
       todos.push({
         key: `q-${s.id}`,
+        kind: "questions",
+        sunday: chip(s),
         tone: "info",
         title: `Vragen open ${dayLabel(s)}`,
         detail: `${s.questionsOpen} van ${s.guests} gasten hebben de vragen nog niet ingevuld`,
@@ -199,6 +240,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     if (s.seatsSold >= s.capacity && s.daysUntil > 3) {
       todos.push({
         key: `full-${s.id}`,
+        kind: "full",
+        sunday: chip(s),
         tone: "info",
         title: `Uitverkocht: ${dayLabel(s)}`,
         detail: "Extra plekken of een tweede tafel? De ads voor deze zondag kunnen ook uit.",
@@ -210,6 +253,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     if (s.notifyWaiting > 0) {
       todos.push({
         key: `notify-${s.id}`,
+        kind: "notify",
+        sunday: chip(s),
         tone: "soon",
         title: `"Houd me op de hoogte" ${dayLabel(s)}`,
         detail: `${s.notifyWaiting} ${s.notifyWaiting === 1 ? "persoon wacht" : "mensen wachten"} op bericht dat deze zondag open is`,
@@ -227,6 +272,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
   for (const p of pending) {
     todos.push({
       key: `pending-${p.id}`,
+      kind: "pending",
+      sunday: null,
       tone: "soon",
       title: `Niet afgerond: ${p.name?.trim() || p.email}`,
       detail: `Begon een boeking voor ${p.city} maar betaalde niet`,
@@ -242,6 +289,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
   for (const d of drafts) {
     todos.push({
       key: `draft-${d.id}`,
+      kind: "draft",
+      sunday: null,
       tone: "urgent",
       title: `Betaalde gast op een concepttafel`,
       detail: `${d.city}: ${d.seats} betaalde ${d.seats === 1 ? "plek" : "plekken"} op een tafel die niet online staat`,
@@ -257,6 +306,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
   for (const r of reports) {
     todos.push({
       key: `report-${r.id}`,
+      kind: "report",
+      sunday: null,
       tone: "urgent",
       title: `Melding van ${r.name?.trim() || r.email} (${r.city})`,
       detail: r.body.length > 90 ? `${r.body.slice(0, 90)}...` : r.body,
@@ -273,6 +324,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
       if (open === 0) continue;
       todos.push({
         key: `${kind}-${eventId}`,
+        kind: "mail",
+        sunday: null,
         tone: "urgent",
         title: `${kind === "confirm" ? "Kom je zondag?" : kind === "confirmAgain" ? "Herinnering kom je zondag?" : kind === "feedback" ? "Feedbackmail" : kind === "reminder" ? "Herinnering feedback" : "Ze vonden je gezellig"} ${ctx.city} niet verstuurd`,
         detail: `${open} ${open === 1 ? "gast heeft" : "gasten hebben"} hem nog niet (dagelijkse mail-limiet of fout)`,
@@ -285,10 +338,10 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
   todos.sort((a, b) => order[a.tone] - order[b.tone]);
   // Remember when each item came up; items that went away start over if they return.
   const keys = todos.map((t) => t.key);
-  if (keys.length > 0) {
+  if (keys.length > 0 && !opts.readOnly) {
     await db.insert(adminTodos).values(keys.map((key) => ({ key }))).onConflictDoNothing();
   }
-  await db.delete(adminTodos).where(keys.length > 0 ? notInArray(adminTodos.key, keys) : undefined);
+  if (!opts.readOnly) await db.delete(adminTodos).where(keys.length > 0 ? notInArray(adminTodos.key, keys) : undefined);
   const seen = new Map((await db.select().from(adminTodos)).map((r) => [r.key, r]));
   const items: TodoItem[] = todos.map((t) => ({ ...t, since: (seen.get(t.key)?.firstSeenAt ?? now).toISOString() }));
   const isDismissed = (t: TodoItem) => seen.get(t.key)?.dismissedDetail === t.detail;
@@ -300,11 +353,33 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     where b.payment_status = 'paid' and b.lifecycle_status in ('active', 'transferred')
       and to_char(e.starts_at at time zone 'Europe/Amsterdam', 'YYYY-MM') = ${monthKey}`);
 
-  const recent = await db.execute<{ id: string; name: string | null; city: string; starts_at: Date; created_at: Date; seats: number }>(sql`
-    select b.id, b.customer_name as name, e.city, e.starts_at, b.created_at, b.seats
-    from bookings b join events e on e.id = b.event_id
-    where b.payment_status = 'paid' and b.amount_cents > 0
-    order by b.created_at desc limit 6`);
+  // Paid bookings and members' own seats (€0), with whether it was their first.
+  const recent = await db.execute<{
+    id: string;
+    name: string | null;
+    city: string;
+    starts_at: Date;
+    created_at: Date;
+    seats: number;
+    customer_id: string | null;
+    photo_url: string | null;
+    member: boolean;
+    earlier: boolean;
+  }>(sql`
+    select b.id, b.customer_name as name, e.city, e.starts_at, b.created_at, b.seats, b.customer_id, c.photo_url,
+      b.membership_id is not null as member,
+      exists (select 1 from bookings p where p.customer_id = b.customer_id and p.payment_status = 'paid' and p.created_at < b.created_at) as earlier
+    from bookings b join events e on e.id = b.event_id left join customers c on c.id = b.customer_id
+    where b.payment_status = 'paid' and (b.amount_cents > 0 or b.membership_id is not null) and b.transferred_from_booking_id is null
+    order by b.created_at desc limit 10`);
+
+  const booked = await db.execute<{ day: string; seats: number; revenue: number }>(sql`
+    select to_char(d, 'YYYY-MM-DD') as day, coalesce(sum(b.seats), 0)::int as seats, coalesce(sum(b.amount_cents), 0)::int as revenue
+    from generate_series(${today}::date - 6, ${today}::date, interval '1 day') d
+    left join bookings b on b.payment_status = 'paid' and b.transferred_from_booking_id is null
+      and (b.amount_cents > 0 or b.membership_id is not null)
+      and (b.created_at at time zone 'Europe/Amsterdam')::date = d::date
+    group by 1 order by 1`);
 
   return {
     sundays,
@@ -323,6 +398,10 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
       startsAt: new Date(r.starts_at).toISOString(),
       createdAt: new Date(r.created_at).toISOString(),
       seats: r.seats,
+      photoUrl: r.photo_url,
+      customerId: r.customer_id,
+      tag: r.member ? "lid" : r.earlier ? "terug" : "nieuw",
     })),
+    bookedDays: booked.map((d) => ({ day: d.day, seats: d.seats, revenueCents: d.revenue })),
   };
 }

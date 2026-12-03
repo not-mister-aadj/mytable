@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CONCEPT_FILTER_OPTIONS,
   ConceptBadge,
@@ -8,7 +8,8 @@ import {
   type ConceptFilter,
 } from "@/components/admin/ConceptBadge";
 import { useRouter } from "next/navigation";
-import { adminPath } from "@/lib/admin-url";
+import { WaitlistHeader } from "@/components/admin/WaitlistHeader";
+import { GuestAvatar } from "@/components/admin/GuestAvatar";
 import { removePriorityListSignupAction } from "@/app/admin/(dashboard)/priority-list/actions";
 import type { PriorityListSignupRow } from "@/lib/priority-list-data";
 import { priorityListRowsToExcelCsv } from "@/lib/priority-list-csv";
@@ -83,10 +84,51 @@ function ChevronIcon({ open }: { open: boolean }) {
   );
 }
 
-function Chip({ children }: { children: React.ReactNode }) {
+const TILE = "flex min-w-0 flex-col gap-1 rounded-xl border border-border-subtle bg-beige/60 p-4";
+
+const FORMAT_SHORT: Record<string, string> = {
+  sunday_table: "Sunday Social",
+  wine_tasting: "Proeverij",
+  wine_walk: "Wijnwalk",
+  chefs_special: "Chef's",
+  food_walk: "Food walk",
+  aperitivo: "Aperitivo",
+};
+const FORMAT_TONE: Record<string, string> = {
+  sunday_table: "bg-burgundy/[0.08] text-burgundy",
+  wine_tasting: "bg-amber-50 text-amber-800",
+  wine_walk: "bg-emerald-50 text-emerald-800",
+  chefs_special: "bg-sky-50 text-sky-800",
+};
+
+function shortDate(iso: string) {
+  return new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", timeZone: "Europe/Amsterdam" }).format(new Date(iso));
+}
+
+function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center rounded-full border border-burgundy/20 bg-burgundy/[0.06] px-2.5 py-0.5 text-xs font-medium text-burgundy">
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full px-3 py-1.5 text-sm transition ${on ? "bg-burgundy text-cream" : "border border-border-subtle bg-cream text-wine hover:border-burgundy/30"}`}
+    >
       {children}
+    </button>
+  );
+}
+
+function WeekSpark({ weeks }: { weeks: number[] }) {
+  const max = Math.max(1, ...weeks);
+  return (
+    <span className="mb-1.5 flex h-7 w-24 items-end gap-[2px]" aria-hidden>
+      {weeks.map((n, i) => (
+        <span
+          key={i}
+          title={`${n}`}
+          className={`flex-1 rounded-t-[2px] ${i === weeks.length - 1 ? "bg-burgundy" : "bg-burgundy/30"}`}
+          style={{ height: `${(n / max) * 100}%`, minHeight: n > 0 ? 2 : 1 }}
+        />
+      ))}
     </span>
   );
 }
@@ -203,9 +245,13 @@ export function PriorityListView({
   const [removingEmail, setRemovingEmail] = useState<string | null>(null);
   const [expandedEmail, setExpandedEmail] = useState<string | null>(null);
 
-  useEffect(() => {
+  // New rows from the server (after a refresh) replace the local list.
+  const [prevInitial, setPrevInitial] = useState(initialSignups);
+  if (prevInitial !== initialSignups) {
+    setPrevInitial(initialSignups);
     setSignups(initialSignups);
-  }, [initialSignups]);
+  }
+  const [now] = useState(() => Date.now());
 
   const cities = useMemo(
     () => [...new Set(signups.flatMap((signup) => signup.cities))].sort(),
@@ -252,15 +298,34 @@ export function PriorityListView({
     });
   }, [signups, cityFilter, conceptFilter, formatFilter, prefFilters, search]);
 
-  const totalCitySelections = useMemo(
-    () => filtered.reduce((sum, row) => sum + row.cities.length, 0),
-    [filtered],
-  );
-
   const thisWeekCount = useMemo(
     () => filtered.filter((row) => isThisWeek(row.createdAt)).length,
     [filtered],
   );
+
+  // Sign-ups per 7 days back from now, the last 12, oldest first.
+  const weeks = useMemo(() => {
+    const counts = Array.from({ length: 12 }, () => 0);
+    for (const row of filtered) {
+      const ago = Math.floor((now - new Date(row.createdAt).getTime()) / (7 * 86_400_000));
+      if (ago >= 0 && ago < 12) counts[11 - ago]++;
+    }
+    return counts;
+  }, [filtered, now]);
+
+  const withAccount = useMemo(() => filtered.filter((r) => r.concept === "account" || r.hasAccount).length, [filtered]);
+
+  const cityCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const row of signups) for (const c of row.cities) m.set(c, (m.get(c) ?? 0) + 1);
+    return m;
+  }, [signups]);
+
+  const topCities = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const row of filtered) for (const c of row.cities) m.set(c, (m.get(c) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  }, [filtered]);
 
   const hasAnyFilter =
     cityFilter !== "all" ||
@@ -303,147 +368,123 @@ export function PriorityListView({
   }
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">
-            MyTable
-          </p>
-          <h1 className="mt-2 font-serif text-3xl text-burgundy sm:text-4xl">
-            Wachtlijst
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-wine/65">
-            Iedereen op de wachtlijst: via de Sunday Social-pagina, de formatpagina's,
-            of het opt-in vinkje bij een girls-only boeking. Klik een rij open voor
-            gender, leeftijd, motivatie en voorkeuren.
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          <a
-            href={adminPath("/priority-list/insights")}
-            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-burgundy/25 bg-cream px-5 py-2.5 text-sm font-medium text-burgundy transition hover:border-burgundy/50 hover:bg-burgundy/[0.04]"
-          >
-            Insights
-          </a>
+    <div className="space-y-6">
+      <WaitlistHeader
+        active="lijst"
+        actions={
           <button
             type="button"
             onClick={handleExport}
             className="inline-flex items-center justify-center rounded-full bg-burgundy px-5 py-2.5 text-sm font-medium text-cream transition hover:bg-burgundy/90"
           >
-            Exporteer Excel{hasAnyFilter ? ` (${filtered.length} gefilterd)` : ""}
+            Exporteer Excel{hasAnyFilter ? ` (${filtered.length})` : ""}
           </button>
+        }
+      />
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={TILE}>
+          <p className="text-xs font-medium text-wine/55">{hasAnyFilter ? "In filter" : "Aanmeldingen"}</p>
+          <div className="flex items-end justify-between gap-2">
+            <p className="font-serif text-3xl leading-tight tabular-nums text-burgundy">{filtered.length}</p>
+            <WeekSpark weeks={weeks} />
+          </div>
+          <p className="text-xs text-wine/60">per week, laatste 12 weken</p>
+        </div>
+        <div className={TILE}>
+          <p className="text-xs font-medium text-wine/55">Deze week</p>
+          <p className="font-serif text-3xl leading-tight tabular-nums text-burgundy">{thisWeekCount}</p>
+          <p className="text-xs text-wine/60">vorige week {weeks[weeks.length - 2] ?? 0}</p>
+        </div>
+        <div className={TILE}>
+          <p className="text-xs font-medium text-wine/55">Met account</p>
+          <p className="font-serif text-3xl leading-tight tabular-nums text-burgundy">
+            {filtered.length ? Math.round((withAccount / filtered.length) * 100) : 0}%
+          </p>
+          <p className="text-xs text-wine/60">
+            {withAccount} van {filtered.length}
+          </p>
+        </div>
+        <div className={TILE}>
+          <p className="text-xs font-medium text-wine/55">Per stad</p>
+          <ul className="mt-1 space-y-1">
+            {topCities.map(([city, n]) => (
+              <li key={city} className="grid grid-cols-[5.5rem_1fr_2rem] items-center gap-2 text-xs">
+                <span className="truncate text-wine/80">{city}</span>
+                <span className="h-1.5 overflow-hidden rounded-full bg-wine/10">
+                  <span className="block h-full rounded-full bg-burgundy/70" style={{ width: `${(n / (topCities[0]?.[1] ?? 1)) * 100}%` }} />
+                </span>
+                <span className="text-right tabular-nums text-wine/60">{n}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-border-subtle/80 bg-cream/60 p-5 shadow-[0_8px_30px_rgba(43,13,18,0.03)]">
-          <p className="text-xs font-medium uppercase tracking-[0.08em] text-wine/50">
-            {hasAnyFilter ? "In filter" : "Unieke aanmeldingen"}
-          </p>
-          <p className="mt-2 font-serif text-3xl text-burgundy">{filtered.length}</p>
-        </div>
-        <div className="rounded-2xl border border-border-subtle/80 bg-cream/60 p-5 shadow-[0_8px_30px_rgba(43,13,18,0.03)]">
-          <p className="text-xs font-medium uppercase tracking-[0.08em] text-wine/50">
-            Deze week
-          </p>
-          <p className="mt-2 font-serif text-3xl text-burgundy">{thisWeekCount}</p>
-        </div>
-        <div className="rounded-2xl border border-border-subtle/80 bg-cream/60 p-5 shadow-[0_8px_30px_rgba(43,13,18,0.03)]">
-          <p className="text-xs font-medium uppercase tracking-[0.08em] text-wine/50">
-            Stadkeuzes totaal
-          </p>
-          <p className="mt-2 font-serif text-3xl text-burgundy">{totalCitySelections}</p>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-border-subtle/80 bg-cream/60 p-5 shadow-[0_8px_30px_rgba(43,13,18,0.03)] sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Zoek op naam, e-mail of stad…"
-            className="w-full max-w-md rounded-full border border-border-subtle bg-cream px-4 py-2.5 text-sm text-wine outline-none transition focus:border-burgundy/40 focus:ring-2 focus:ring-burgundy/10"
+            placeholder="Zoek op naam, e-mail of stad"
+            className="w-full max-w-xs rounded-full border border-border-subtle bg-cream px-4 py-2 text-sm text-wine outline-none transition focus:border-burgundy/40 focus:ring-2 focus:ring-burgundy/10"
           />
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={conceptFilter}
-              onChange={(e) => setConceptFilter(e.target.value as ConceptFilter)}
-              className="rounded-full border border-border-subtle bg-cream px-3.5 py-2 text-sm text-wine outline-none focus:border-burgundy/40"
-              aria-label="Filter op concept"
-            >
-              {CONCEPT_FILTER_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={formatFilter}
-              onChange={(e) => setFormatFilter(e.target.value)}
-              className="rounded-full border border-border-subtle bg-cream px-3.5 py-2 text-sm text-wine outline-none focus:border-burgundy/40"
-              aria-label="Filter op format"
-            >
-              <option value="all">Alle formats</option>
-              {formats.map((format) => (
-                <option key={format} value={format}>
-                  {FORMAT_LABELS[format] ?? format}
-                </option>
-              ))}
-            </select>
-            <select
-              value={cityFilter}
-              onChange={(e) => setCityFilter(e.target.value)}
-              className="rounded-full border border-border-subtle bg-cream px-3.5 py-2 text-sm text-wine outline-none focus:border-burgundy/40"
-              aria-label="Filter op stad"
-            >
-              <option value="all">Alle steden</option>
-              {cities.map((city) => (
-                <option key={city} value={city}>
-                  {city}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => setShowMoreFilters((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition ${
-                activePrefFilterCount > 0
-                  ? "border-burgundy/40 bg-burgundy/[0.06] text-burgundy"
-                  : "border-border-subtle bg-cream text-wine hover:border-burgundy/40"
-              }`}
-            >
-              Meer filters
-              {activePrefFilterCount > 0 ? ` (${activePrefFilterCount})` : ""}
-              <ChevronIcon open={showMoreFilters} />
+          {CONCEPT_FILTER_OPTIONS.map((o) => (
+            <FilterChip key={o.value} on={conceptFilter === o.value} onClick={() => setConceptFilter(o.value)}>
+              {o.value === "all" ? "Iedereen" : o.label}
+            </FilterChip>
+          ))}
+          <select
+            value={formatFilter}
+            onChange={(e) => setFormatFilter(e.target.value)}
+            className="rounded-full border border-border-subtle bg-cream px-3.5 py-1.5 text-sm text-wine outline-none focus:border-burgundy/40"
+            aria-label="Filter op format"
+          >
+            <option value="all">Alle formats</option>
+            {formats.map((format) => (
+              <option key={format} value={format}>
+                {FORMAT_LABELS[format] ?? format}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setShowMoreFilters((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition ${
+              activePrefFilterCount > 0 ? "border-burgundy/40 bg-burgundy/[0.06] text-burgundy" : "border-border-subtle bg-cream text-wine hover:border-burgundy/40"
+            }`}
+          >
+            Meer filters
+            {activePrefFilterCount > 0 ? ` (${activePrefFilterCount})` : ""}
+            <ChevronIcon open={showMoreFilters} />
+          </button>
+          {hasAnyFilter ? (
+            <button type="button" onClick={resetFilters} className="text-sm text-wine/50 underline-offset-2 hover:text-burgundy hover:underline">
+              Wissen
             </button>
-            {hasAnyFilter ? (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="text-sm font-medium text-wine/50 underline-offset-2 hover:text-burgundy hover:underline"
-              >
-                Filters wissen
-              </button>
-            ) : null}
-          </div>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <FilterChip on={cityFilter === "all"} onClick={() => setCityFilter("all")}>
+            Alle steden
+          </FilterChip>
+          {cities.map((city) => (
+            <FilterChip key={city} on={cityFilter === city} onClick={() => setCityFilter(city)}>
+              {city}
+              <span className="ml-1 text-[11px] opacity-60">{cityCounts.get(city) ?? 0}</span>
+            </FilterChip>
+          ))}
         </div>
 
         {showMoreFilters ? (
-          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border-subtle/60 pt-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-border-subtle bg-beige/60 p-4 sm:grid-cols-4">
             {PREF_FILTERS.map(({ key, label, options }) => (
               <label key={key} className="block text-sm">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-wine/50">
-                  {label}
-                </span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-wine/50">{label}</span>
                 <select
                   value={prefFilters[key]}
-                  onChange={(e) =>
-                    setPrefFilters((current) => ({
-                      ...current,
-                      [key]: e.target.value,
-                    }))
-                  }
+                  onChange={(e) => setPrefFilters((current) => ({ ...current, [key]: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-border-subtle bg-cream px-3 py-2 text-sm text-wine outline-none focus:border-burgundy/40"
                   aria-label={`Filter op ${label.toLowerCase()}`}
                 >
@@ -472,181 +513,105 @@ export function PriorityListView({
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border-subtle/80 bg-beige/50 shadow-[0_12px_40px_rgba(43,13,18,0.05)]">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-border-subtle/80 bg-cream/60 text-xs font-medium uppercase tracking-[0.06em] text-wine/50">
-                  <th className="px-5 py-3.5">Naam</th>
-                  <th className="px-5 py-3.5">E-mail</th>
-                  <th className="px-5 py-3.5">Steden</th>
-                  <th className="px-5 py-3.5">Formats</th>
-                  <th className="px-5 py-3.5">Aangemeld</th>
-                  <th className="px-5 py-3.5 text-right">
-                    <span className="sr-only">Acties</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((row) => {
-                  const isRemoving = removingEmail === row.email;
-                  const isExpanded = expandedEmail === row.email;
-                  const prefs = row.preferences;
-                  const hasDetails =
-                    prefs &&
-                    ((prefs.gender?.length ?? 0) > 0 ||
-                      (prefs.ageRange?.length ?? 0) > 0 ||
-                      (prefs.why?.length ?? 0) > 0 ||
-                      (prefs.company?.length ?? 0) > 0 ||
-                      (prefs.tableType?.length ?? 0) > 0 ||
-                      (prefs.vibe?.length ?? 0) > 0 ||
-                      (prefs.priceRanges?.ticket?.length ?? 0) > 0 ||
-                      (prefs.priceRanges?.allInclusive?.length ?? 0) > 0 ||
-                      (prefs.experience?.length ?? 0) > 0 ||
-                      Boolean(prefs.whyOther));
-
-                  return (
-                    <>
-                      <tr
-                        key={row.email}
-                        className={`border-b border-border-subtle/50 last:border-0 ${
-                          hasDetails ? "cursor-pointer hover:bg-cream/40" : ""
-                        }`}
-                        onClick={() =>
-                          hasDetails &&
-                          setExpandedEmail((current) =>
-                            current === row.email ? null : row.email,
-                          )
-                        }
-                      >
-                        <td className="px-5 py-4 font-medium text-wine">
-                          <span className="flex items-center gap-2">
-                            {hasDetails ? (
-                              <ChevronIcon open={isExpanded} />
-                            ) : (
-                              <span className="w-4" aria-hidden />
-                            )}
-                            {row.name ?? <span className="text-wine/35">-</span>}
-                            <ConceptBadge concept={row.concept} hasAccount={row.hasAccount} />
-                          </span>
-                        </td>
-                        <td className="px-5 py-4 text-wine/80">{row.email}</td>
-                        <td className="px-5 py-4 text-wine/75">
-                          {row.cities.join(", ")}
-                        </td>
-                        <td className="px-5 py-4">
-                          {(prefs?.interests?.length ?? 0) > 0 ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              {prefs!.interests.map((id) => (
-                                <Chip key={id}>{FORMAT_LABELS[id] ?? id}</Chip>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-wine/35">-</span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4 text-wine/75">
-                          {formatDate(row.createdAt)}
-                        </td>
-                        <td className="px-5 py-4 text-right">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleRemove(row);
-                            }}
-                            disabled={isRemoving}
-                            aria-label={`${row.name ?? row.email} van de lijst halen`}
-                            title="Van de lijst halen"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-subtle bg-cream text-wine/70 transition-colors hover:border-red-800/40 hover:bg-red-50 hover:text-red-900 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <TrashIcon />
-                          </button>
-                        </td>
-                      </tr>
-                      {isExpanded && hasDetails ? (
-                        <tr className="border-b border-border-subtle/50 bg-cream/30 last:border-0">
-                          <td colSpan={6} className="px-5 py-5">
-                            <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-                              <DetailField
-                                label="Gender"
-                                value={labelList(
-                                  prefs!.gender ?? [],
-                                  GENDER_LABELS,
-                                ).join(", ")}
-                              />
-                              <DetailField
-                                label="Leeftijd"
-                                value={labelList(
-                                  prefs!.ageRange ?? [],
-                                  AGE_LABELS,
-                                ).join(", ")}
-                              />
-                              <DetailField
-                                label="Tafelkeuze"
-                                value={labelList(
-                                  prefs!.tableType ?? [],
-                                  TABLE_TYPE_LABELS,
-                                ).join(", ")}
-                              />
-                              <DetailField
-                                label="Sfeer"
-                                value={labelList(prefs!.vibe ?? [], VIBE_LABELS).join(
-                                  ", ",
-                                )}
-                              />
-                              <DetailField
-                                label="Ticketprijs"
-                                value={labelList(
-                                  prefs!.priceRanges?.ticket ?? [],
-                                  TICKET_PRICE_LABELS,
-                                ).join(", ")}
-                              />
-                              <DetailField
-                                label="Alles-in prijs"
-                                value={labelList(
-                                  prefs!.priceRanges?.allInclusive ?? [],
-                                  ALL_INCLUSIVE_PRICE_LABELS,
-                                ).join(", ")}
-                              />
-                              <DetailField
-                                label="Ervaring"
-                                value={labelList(
-                                  prefs!.experience ?? [],
-                                  EXPERIENCE_LABELS,
-                                ).join(", ")}
-                              />
-                              <DetailField
-                                label="Met wie"
-                                value={labelList(
-                                  prefs!.company ?? [],
-                                  COMPANY_LABELS,
-                                ).join(", ")}
-                              />
-                              <DetailField
-                                label="Waarom"
-                                value={labelList(prefs!.why ?? [], WHY_LABELS).join(
-                                  ", ",
-                                )}
-                              />
-                              {prefs!.whyOther ? (
-                                <div className="col-span-2 sm:col-span-4">
-                                  <DetailField
-                                    label="Anders, namelijk"
-                                    value={prefs!.whyOther}
-                                  />
-                                </div>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                      ) : null}
-                    </>
-                  );
-                })}
-              </tbody>
-            </table>
+        <div className="overflow-hidden rounded-xl border border-border-subtle bg-beige/60">
+          <div className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1fr)_6rem_2.5rem] gap-3 border-b border-border-subtle px-4 py-2 text-xs font-medium uppercase tracking-[0.06em] text-wine/50 md:grid">
+            <span>Naam</span>
+            <span>Steden</span>
+            <span>Formats</span>
+            <span className="text-right">Aangemeld</span>
+            <span />
           </div>
+          <ul className="divide-y divide-border-subtle">
+            {filtered.map((row) => {
+              const isRemoving = removingEmail === row.email;
+              const isExpanded = expandedEmail === row.email;
+              const prefs = row.preferences;
+              const hasDetails =
+                prefs &&
+                ((prefs.gender?.length ?? 0) > 0 ||
+                  (prefs.ageRange?.length ?? 0) > 0 ||
+                  (prefs.why?.length ?? 0) > 0 ||
+                  (prefs.company?.length ?? 0) > 0 ||
+                  (prefs.tableType?.length ?? 0) > 0 ||
+                  (prefs.vibe?.length ?? 0) > 0 ||
+                  (prefs.priceRanges?.ticket?.length ?? 0) > 0 ||
+                  (prefs.priceRanges?.allInclusive?.length ?? 0) > 0 ||
+                  (prefs.experience?.length ?? 0) > 0 ||
+                  Boolean(prefs.whyOther));
+              const label = row.name?.trim() || row.email;
+              return (
+                <li key={row.email}>
+                  <div
+                    className={`grid grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-3 px-4 py-2.5 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1fr)_6rem_2.5rem] ${
+                      hasDetails ? "cursor-pointer hover:bg-cream/60" : ""
+                    } ${isExpanded ? "bg-cream/60" : ""}`}
+                    onClick={() => hasDetails && setExpandedEmail((current) => (current === row.email ? null : row.email))}
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <GuestAvatar name={label} photoUrl={null} size={32} />
+                      <span className="min-w-0">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-medium text-wine">{row.name?.trim() || <span className="text-wine/45">zonder naam</span>}</span>
+                          <ConceptBadge concept={row.concept} hasAccount={row.hasAccount} />
+                        </span>
+                        <span className="block truncate text-xs text-wine/50">{row.email}</span>
+                      </span>
+                    </span>
+                    <span className="hidden min-w-0 flex-wrap gap-1 md:flex">
+                      {row.cities.map((c) => (
+                        <span key={c} className="rounded-full bg-cream px-2 py-0.5 text-[11px] text-wine/75 ring-1 ring-wine/[0.08]">
+                          {c}
+                        </span>
+                      ))}
+                    </span>
+                    <span className="hidden min-w-0 flex-wrap gap-1 md:flex">
+                      {(prefs?.interests ?? []).map((id) => (
+                        <span key={id} title={FORMAT_LABELS[id] ?? id} className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${FORMAT_TONE[id] ?? "bg-wine/[0.06] text-wine/70"}`}>
+                          {FORMAT_SHORT[id] ?? FORMAT_LABELS[id] ?? id}
+                        </span>
+                      ))}
+                    </span>
+                    <span className="hidden text-right text-xs tabular-nums text-wine/55 md:block" title={formatDate(row.createdAt)}>
+                      {shortDate(row.createdAt)}
+                    </span>
+                    <span className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleRemove(row);
+                        }}
+                        disabled={isRemoving}
+                        aria-label={`${label} van de lijst halen`}
+                        title="Van de lijst halen"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-wine/35 transition-colors hover:bg-red-50 hover:text-red-900 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <TrashIcon />
+                      </button>
+                    </span>
+                  </div>
+                  {isExpanded && hasDetails ? (
+                    <div className="grid grid-cols-2 gap-x-6 gap-y-4 bg-cream/40 px-4 pb-4 pl-[3.75rem] pt-1 sm:grid-cols-4">
+                      <DetailField label="Gender" value={labelList(prefs!.gender ?? [], GENDER_LABELS).join(", ")} />
+                      <DetailField label="Leeftijd" value={labelList(prefs!.ageRange ?? [], AGE_LABELS).join(", ")} />
+                      <DetailField label="Tafelkeuze" value={labelList(prefs!.tableType ?? [], TABLE_TYPE_LABELS).join(", ")} />
+                      <DetailField label="Sfeer" value={labelList(prefs!.vibe ?? [], VIBE_LABELS).join(", ")} />
+                      <DetailField label="Ticketprijs" value={labelList(prefs!.priceRanges?.ticket ?? [], TICKET_PRICE_LABELS).join(", ")} />
+                      <DetailField label="Alles-in prijs" value={labelList(prefs!.priceRanges?.allInclusive ?? [], ALL_INCLUSIVE_PRICE_LABELS).join(", ")} />
+                      <DetailField label="Ervaring" value={labelList(prefs!.experience ?? [], EXPERIENCE_LABELS).join(", ")} />
+                      <DetailField label="Met wie" value={labelList(prefs!.company ?? [], COMPANY_LABELS).join(", ")} />
+                      <DetailField label="Waarom" value={labelList(prefs!.why ?? [], WHY_LABELS).join(", ")} />
+                      {prefs!.whyOther ? (
+                        <div className="col-span-2 sm:col-span-4">
+                          <DetailField label="Anders, namelijk" value={prefs!.whyOther} />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
     </div>

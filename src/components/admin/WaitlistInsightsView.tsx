@@ -1,7 +1,7 @@
 "use client";
+import { WaitlistHeader } from "@/components/admin/WaitlistHeader";
 
 import { useState } from "react";
-import Link from "next/link";
 import type { CountBucket, WaitlistInsights } from "@/lib/waitlist-insights-data";
 
 // Data-viz tokens (dataviz skill's validated default palette), scoped to
@@ -292,11 +292,9 @@ function CityFormatMatrix({
 
 export function WaitlistInsightsView({
   insights,
-  wachtlijstHref,
   labelMaps,
 }: {
   insights: WaitlistInsights;
-  wachtlijstHref: string;
   labelMaps: {
     city: Record<string, string>;
     format: Record<string, string>;
@@ -316,26 +314,7 @@ export function WaitlistInsightsView({
   return (
     <div className="viz-root space-y-8">
       {vizStyle}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <Link
-            href={wachtlijstHref}
-            className="text-sm font-medium text-burgundy hover:underline"
-          >
-            ← Wachtlijst
-          </Link>
-          <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">
-            MyTable
-          </p>
-          <h1 className="mt-2 font-serif text-3xl text-burgundy sm:text-4xl">
-            Wachtlijst Insights
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-wine/65">
-            Alles wat er binnenkomt via de wachtlijst — groei, wie het zijn, wat ze
-            willen, en waar de vraag zit.
-          </p>
-        </div>
-      </div>
+      <WaitlistHeader active="insights" />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatTile label="Totaal aanmeldingen" value={String(insights.totalSignups)} />

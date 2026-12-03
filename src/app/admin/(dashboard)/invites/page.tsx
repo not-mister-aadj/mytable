@@ -288,7 +288,11 @@ export default async function InvitesPage({ searchParams }: Props) {
         </div>
       ) : null}
 
-      <InviteTiles weeks={d.weeks} open={d.queue.length} />
+      <InviteTiles
+        weeks={d.weeks}
+        open={d.queue.length}
+        lost={{ unsubscribed: counts.unsubscribed, stopped: counts.stopped, bounced: counts.bounced, recipients: d.recipients }}
+      />
 
       <nav className="flex flex-wrap gap-1 border-b border-border-subtle text-sm">
         {TABS.map(([id, label]) => (

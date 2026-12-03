@@ -6,6 +6,7 @@ import { adminPath, resolveHostname } from "@/lib/admin-url";
 import { getInvitesDashboard, type InviteRow } from "@/lib/admin/invites-data";
 import { InviteModeSwitch } from "@/components/admin/InviteModeSwitch";
 import { InviteQueue } from "@/components/admin/InviteQueue";
+import { InviteTiles } from "@/components/admin/InviteTiles";
 import { InviteRulesInfo, type InviteRulesSection } from "@/components/admin/InviteRulesInfo";
 import { EARLY_ACCESS_HOURS } from "@/lib/membership/logic";
 import { AFTER_SUNDAY_DAYS, MIN_DAYS_BEFORE, NEW_SIGNUP_WAIT_DAYS, NUDGE_UNTIL_DAYS, PLAN_DAYS } from "@/lib/invites/engine";
@@ -219,6 +220,7 @@ export default async function InvitesPage({ searchParams }: Props) {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-wine/45">Groei</p>
           <div className="flex items-center gap-2">
             <h1 className="font-serif text-3xl text-burgundy">Uitnodigingen</h1>
             <InviteRulesInfo sections={rulesSections(s.capStart, s.capGrowthPerWeek, d.cap, counts)} />
@@ -285,6 +287,8 @@ export default async function InvitesPage({ searchParams }: Props) {
           </ul>
         </div>
       ) : null}
+
+      <InviteTiles weeks={d.weeks} open={d.queue.length} />
 
       <nav className="flex flex-wrap gap-1 border-b border-border-subtle text-sm">
         {TABS.map(([id, label]) => (

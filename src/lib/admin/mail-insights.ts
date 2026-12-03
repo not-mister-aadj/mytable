@@ -72,6 +72,9 @@ export type KindNumbers = {
   revenueCents: number;
   /** The latest sends with the mail itself stored, newest first. */
   samples: MailSample[];
+  /** Set by getMailListNumbers: the last send (over 120 days) and sends in the last 7 days. */
+  lastSentAt?: string | null;
+  week?: number;
 };
 
 const pct = (r: Rate) => (r.total > 0 ? r.part / r.total : null);
@@ -213,6 +216,15 @@ export async function getMailListNumbers(now = new Date()): Promise<Map<string, 
       have.clicked = { part: have.clicked.part + n.clicked.part, total: have.clicked.total + n.clicked.total };
       have.samples = [...have.samples, ...n.samples].sort((a, b) => b.sentAt.localeCompare(a.sentAt)).slice(0, 3);
     }
+  }
+  const weekAgo = now.getTime() - 7 * DAY;
+  for (const r of all) {
+    const key = catalogMail(r.kind)?.kind ?? r.kind;
+    const n = out.get(key);
+    if (!n) continue;
+    const at = r.sentAt.toISOString();
+    if (!n.lastSentAt || at > n.lastSentAt) n.lastSentAt = at;
+    if (r.sentAt.getTime() >= weekAgo) n.week = (n.week ?? 0) + 1;
   }
   return out;
 }

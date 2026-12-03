@@ -906,7 +906,7 @@ export const makers = pgTable("makers", {
   portfolioUrl: text("portfolio_url"),
   note: text("note"),
   locale: text("locale").notNull().default("nl"),
-  /** "new", "approved" or "rejected". */
+  /** "new", "talking", "approved", "rejected" or "stopped" (was approved). */
   status: text("status").notNull().default("new"),
   code: text("code").unique(),
   approvedAt: timestamp("approved_at", { withTimezone: true }),

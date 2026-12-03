@@ -3,7 +3,8 @@ import { getDb, isDbConfigured } from "@/db/index";
 import { makers } from "@/db/schema";
 import { requireAdmin } from "@/lib/admin-auth";
 import { makerCodeFromName, makerLink } from "@/lib/makers/shared";
-import { approveMakerAction, markMakerPaidOutAction, rejectMakerAction } from "./actions";
+import { StatusSwitch, StatusTiles, type PartnerStatus } from "@/components/admin/StatusTiles";
+import { approveMakerAction, markMakerPaidOutAction, setMakerStatusAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ type Totals = {
 };
 
 /** Makers: applications to approve, and per maker what they brought in and what we owe. */
-export default async function AdminMakersPage() {
+export default async function AdminMakersPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   await requireAdmin();
   if (!isDbConfigured()) return <p>Database niet geconfigureerd.</p>;
   const db = getDb();
@@ -47,34 +48,76 @@ export default async function AdminMakersPage() {
     left join lateral (
       select c.booking_id is null or exists (select 1 from bookings b where b.id = c.booking_id and b.payment_status = 'paid') as paid
     ) ok on true
-    where m.status = 'approved'
+    where m.status in ('approved', 'stopped')
     group by m.id
   `)) as unknown as Totals[];
   const byMaker = new Map(totals.map((t) => [t.maker_id, t]));
 
-  const fresh = rows.filter((r) => r.status === "new");
-  const approved = rows.filter((r) => r.status === "approved");
+  const statusOf = (s: string): PartnerStatus => (s === "approved" ? "active" : s === "talking" ? "talking" : s === "new" ? "new" : "stopped");
+  const counts: Record<PartnerStatus, number> = { new: 0, talking: 0, active: 0, stopped: 0 };
+  for (const r of rows) counts[statusOf(r.status)]++;
+  const wanted = (await searchParams).status;
+  const filter = (["new", "talking", "active", "stopped"] as const).find((s) => s === wanted) ?? null;
+  const shown = filter ? rows.filter((r) => statusOf(r.status) === filter) : rows;
+  const order: PartnerStatus[] = ["new", "talking", "active", "stopped"];
+  shown.sort((a, b) => order.indexOf(statusOf(a.status)) - order.indexOf(statusOf(b.status)));
+  const owed = totals.reduce((n, t) => n + t.earned, 0);
 
   return (
-    <div className="space-y-10">
-      <header className="flex items-end justify-between gap-4">
-        <h1 className="font-serif text-3xl text-burgundy">Creators</h1>
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-wine/45">Groei</p>
+          <h1 className="font-serif text-3xl text-burgundy">Creators</h1>
+        </div>
+        {owed ? <p className="text-sm text-wine/60">Te betalen: <span className="font-semibold text-burgundy">{euro(owed)}</span></p> : null}
       </header>
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-wine/55">Aanmeldingen · {fresh.length}</h2>
-        {fresh.length === 0 ? (
-          <p className="text-wine/55">-</p>
-        ) : (
-          <ul className="space-y-3">
-            {fresh.map((r) => (
-              <li key={r.id} className="rounded-xl border border-wine/10 bg-white px-5 py-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="font-semibold text-wine">
-                    {r.name} <span className="font-normal text-wine/55">· {r.city}</span>
+      <StatusTiles counts={counts} active={filter} href={(s) => (s ? `?status=${s}` : "?")} />
+
+      {shown.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border-subtle bg-beige/50 px-6 py-12 text-center text-wine/60">-</p>
+      ) : (
+        <ul className="grid gap-3 xl:grid-cols-2">
+          {shown.map((r) => {
+            const status = statusOf(r.status);
+            const t = byMaker.get(r.id);
+            const options: PartnerStatus[] = r.code ? ["new", "talking", "active", "stopped"] : ["new", "talking", "stopped"];
+            return (
+              <li key={r.id} className={`rounded-xl border border-border-subtle bg-beige/60 px-5 py-4 ${status === "stopped" ? "opacity-60" : ""}`}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-burgundy/[0.08] font-serif text-lg text-burgundy">
+                      {r.name.trim().charAt(0).toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-wine">{r.name}</p>
+                      <p className="text-xs text-wine/55">
+                        {r.city} · {dateLabel(r.createdAt)}
+                        {r.code ? <span className="ml-1 font-mono">· {makerLink(r.code).replace("https://www.", "")}</span> : null}
+                      </p>
+                    </div>
                   </div>
-                  <div className="text-xs text-wine/45">{dateLabel(r.createdAt)}</div>
+                  <StatusSwitch id={r.id} status={status} action={setMakerStatusAction} options={options} />
                 </div>
+
+                {r.code ? (
+                  <div className="mt-4 grid grid-cols-5 gap-2 text-center">
+                    {[
+                      ["Klanten", String(t?.customers ?? 0)],
+                      ["Plekken", String(t?.seats ?? 0)],
+                      ["Te betalen", t?.earned ? euro(t.earned) : "-"],
+                      ["Nog te gaan", t?.upcoming ? euro(t.upcoming) : "-"],
+                      ["Uitbetaald", t?.paid_out ? euro(t.paid_out) : "-"],
+                    ].map(([label, value]) => (
+                      <div key={label} className="rounded-lg bg-cream/70 px-2 py-2">
+                        <p className="text-[11px] text-wine/50">{label}</p>
+                        <p className={`tabular-nums ${label === "Te betalen" && t?.earned ? "font-semibold text-burgundy" : "text-wine"}`}>{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
                 <dl className="mt-3 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
                   <Row label="E-mail">
                     <a href={`mailto:${r.email}`} className="text-burgundy hover:underline">
@@ -111,86 +154,34 @@ export default async function AdminMakersPage() {
                   </Row>
                   <Row label="Bericht">{dash(r.note)}</Row>
                 </dl>
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <form action={approveMakerAction} className="flex items-center gap-2">
+
+                {!r.code && status !== "stopped" ? (
+                  <form action={approveMakerAction} className="mt-4 flex items-center gap-2">
                     <input type="hidden" name="id" value={r.id} />
                     <input
                       name="code"
                       defaultValue={makerCodeFromName(r.name)}
                       aria-label="Code"
-                      className="w-36 rounded-lg border border-wine/15 px-3 py-1.5 text-sm uppercase text-wine"
+                      className="w-36 rounded-lg border border-border-subtle bg-cream px-3 py-1.5 text-sm uppercase text-wine"
                     />
-                    <button type="submit" className="rounded-full bg-burgundy px-4 py-1.5 text-sm font-semibold text-white hover:bg-burgundy/90">
+                    <button type="submit" className="rounded-full bg-burgundy px-4 py-1.5 text-sm font-semibold text-cream hover:bg-burgundy/90">
                       Goedkeuren
                     </button>
                   </form>
-                  <form action={rejectMakerAction}>
+                ) : null}
+                {t?.earned ? (
+                  <form action={markMakerPaidOutAction} className="mt-3">
                     <input type="hidden" name="id" value={r.id} />
-                    <button type="submit" className="rounded-full border border-wine/20 px-4 py-1.5 text-sm text-wine/70 hover:bg-wine/5">
-                      Afwijzen
+                    <button type="submit" className="rounded-full border border-burgundy px-3 py-1 text-xs font-semibold text-burgundy hover:bg-burgundy/5">
+                      {euro(t.earned)} uitbetaald
                     </button>
                   </form>
-                </div>
+                ) : null}
               </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-wine/55">Creators · {approved.length}</h2>
-        {approved.length === 0 ? (
-          <p className="text-wine/55">-</p>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-wine/10 bg-white">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase tracking-wide text-wine/50">
-                <tr>
-                  <th className="px-4 py-3">Maker</th>
-                  <th className="px-4 py-3">Link</th>
-                  <th className="px-4 py-3 text-right">Klanten</th>
-                  <th className="px-4 py-3 text-right">Plekken</th>
-                  <th className="px-4 py-3 text-right">Te betalen</th>
-                  <th className="px-4 py-3 text-right">Nog te gaan</th>
-                  <th className="px-4 py-3 text-right">Uitbetaald</th>
-                  <th className="px-4 py-3" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-wine/10">
-                {approved.map((m) => {
-                  const t = byMaker.get(m.id);
-                  return (
-                    <tr key={m.id}>
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-wine">{m.name}</div>
-                        <div className="text-xs text-wine/50">
-                          {m.city} · {m.email}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-wine/70">{m.code ? makerLink(m.code).replace("https://www.", "") : "-"}</td>
-                      <td className="px-4 py-3 text-right">{t?.customers ?? 0}</td>
-                      <td className="px-4 py-3 text-right">{t?.seats ?? 0}</td>
-                      <td className="px-4 py-3 text-right font-semibold text-wine">{t?.earned ? euro(t.earned) : "-"}</td>
-                      <td className="px-4 py-3 text-right text-wine/60">{t?.upcoming ? euro(t.upcoming) : "-"}</td>
-                      <td className="px-4 py-3 text-right text-wine/60">{t?.paid_out ? euro(t.paid_out) : "-"}</td>
-                      <td className="px-4 py-3 text-right">
-                        {t?.earned ? (
-                          <form action={markMakerPaidOutAction}>
-                            <input type="hidden" name="id" value={m.id} />
-                            <button type="submit" className="rounded-full border border-burgundy px-3 py-1 text-xs font-semibold text-burgundy hover:bg-burgundy/5">
-                              Uitbetaald
-                            </button>
-                          </form>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

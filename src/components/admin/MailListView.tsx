@@ -13,6 +13,9 @@ export type MailListRow = {
   auto: boolean;
   to: string;
   sent: number;
+  /** Sent in the last 7 days. */
+  week: number;
+  lastSentAt: string | null;
   opened: { part: number; total: number };
   clicked: { part: number; total: number };
   booked: { part: number; total: number } | null;
@@ -48,6 +51,21 @@ function Share({ rate }: { rate: { part: number; total: number } }) {
   );
 }
 
+const dayKey = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(d);
+
+/** When a mail last went out: today in green, this week plain, longer ago faded. */
+function LastSent({ iso, today }: { iso: string | null; today: string }) {
+  if (!iso) return <span className="text-xs text-wine/35">nooit</span>;
+  const days = Math.round((new Date(`${today}T12:00:00Z`).getTime() - new Date(`${dayKey(new Date(iso))}T12:00:00Z`).getTime()) / 86_400_000);
+  const label = days <= 0 ? "vandaag" : days === 1 ? "gisteren" : `${days} dagen geleden`;
+  const tone = days <= 0 ? "bg-emerald-50 text-emerald-800" : days <= 7 ? "bg-cream text-wine/75 ring-1 ring-wine/[0.08]" : "text-wine/45";
+  return (
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${tone}`} title={dateTime.format(new Date(iso))}>
+      {label}
+    </span>
+  );
+}
+
 /** Every mail we send, by goal; the mail itself, as the last guest got it, next to the row you point at. */
 export function MailListView({ rows }: { rows: MailListRow[] }) {
   const [search, setSearch] = useState("");
@@ -56,6 +74,7 @@ export function MailListView({ rows }: { rows: MailListRow[] }) {
   const [active, setActive] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const [sampleOf, setSampleOf] = useState<Record<string, number>>({});
+  const [today] = useState(() => dayKey(new Date()));
   // A short wait, so moving the mouse down the list doesn't load every mail on the way.
   const hover = useRef<ReturnType<typeof setTimeout> | null>(null);
   const point = (kind: string) => {
@@ -111,9 +130,9 @@ export function MailListView({ rows }: { rows: MailListRow[] }) {
             <thead>
               <tr className="border-b border-border-subtle/80 text-xs font-medium uppercase tracking-[0.06em] text-wine/50">
                 <th className="px-3 py-2.5">Mail</th>
-                <th className="px-3 py-2.5">Wanneer</th>
-                <th className="px-3 py-2.5">Aan</th>
                 <th className="px-3 py-2.5">Hoe</th>
+                <th className="px-3 py-2.5">Laatst</th>
+                <th className="whitespace-nowrap px-3 py-2.5 text-right">7 dagen</th>
                 <th className="whitespace-nowrap px-3 py-2.5 text-right">30 dagen</th>
                 <th className="px-3 py-2.5 text-right">Geopend</th>
                 <th className="px-3 py-2.5 text-right">Geklikt</th>
@@ -150,9 +169,12 @@ export function MailListView({ rows }: { rows: MailListRow[] }) {
                               on ? "bg-burgundy/[0.07]" : "hover:bg-cream/70"
                             }`}
                           >
-                            <td className="px-3 py-2.5 font-medium text-wine">{r.title}</td>
-                            <td className="px-3 py-2.5 text-wine/75">{r.when}</td>
-                            <td className="px-3 py-2.5 text-wine/75">{r.to}</td>
+                            <td className="px-3 py-2.5">
+                              <span className="block font-medium text-wine">{r.title}</span>
+                              <span className="block text-xs text-wine/55">
+                                {r.when} · {r.to}
+                              </span>
+                            </td>
                             <td className="px-3 py-2.5">
                               <span
                                 className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${
@@ -162,7 +184,11 @@ export function MailListView({ rows }: { rows: MailListRow[] }) {
                                 {r.auto ? "Automatisch" : "Met de hand"}
                               </span>
                             </td>
-                            <td className="px-3 py-2.5 text-right text-wine">{r.sent > 0 ? r.sent : <span className="text-wine/35">–</span>}</td>
+                            <td className="whitespace-nowrap px-3 py-2.5">
+                              <LastSent iso={r.lastSentAt} today={today} />
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-medium text-wine">{r.week > 0 ? r.week : <span className="font-normal text-wine/35">–</span>}</td>
+                            <td className="px-3 py-2.5 text-right text-wine/70">{r.sent > 0 ? r.sent : <span className="text-wine/35">–</span>}</td>
                             <td className="px-3 py-2.5 text-right text-wine">
                               <Share rate={r.opened} />
                             </td>

@@ -17,7 +17,10 @@ export function MailsHeader({ tab, hostname, children }: { tab: MailsTab; hostna
   return (
     <header>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="font-serif text-3xl text-burgundy sm:text-4xl">Mails</h1>
+        <div>
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-wine/45">Groei</p>
+          <h1 className="font-serif text-3xl text-burgundy">Mails</h1>
+        </div>
         {children}
       </div>
       <nav aria-label="Onderdelen van Mails" className="mt-5 flex gap-1 overflow-x-auto border-b border-border-subtle">

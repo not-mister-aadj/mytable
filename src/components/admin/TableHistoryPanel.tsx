@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { adminPath } from "@/lib/admin-url";
-import { inbound, type Link as PersonLink, type TableHistory } from "@/lib/admin/table-history";
+import { historyKey, inbound, type Link as PersonLink, type TableHistory } from "@/lib/admin/table-history";
 
 const MOOD: Record<string, { label: string; dot: string }> = {
   great: { label: "Geweldig", dot: "bg-[#1f9d55]" },
@@ -26,16 +26,16 @@ function MoodDot({ mood, venue }: { mood: string | null; venue?: boolean }) {
 
 /** One person at the table: where they were, what they thought, who they
  * want to see again, who wants them, and who they reported. */
-export function TableHistoryPanel({ history, email }: { history: TableHistory; email: string }) {
-  const k = email.trim().toLowerCase();
+export function TableHistoryPanel({ history, email, customerId }: { history: TableHistory; email: string; customerId: string }) {
+  const k = historyKey(customerId, email);
   const p = history.get(k);
   const { wantedBy, reportedBy } = inbound(history, k);
   const visits = (p?.visits ?? []).filter((v) => new Date(v.startsAt).getTime() < Date.now());
   const came = visits.filter((v) => !v.noShow);
   const moods = came.map((v) => v.mood).filter((m): m is keyof typeof SCORE => Boolean(m));
   const avg = moods.length ? moods.reduce((n, m) => n + SCORE[m], 0) / moods.length : null;
-  const wantsBack = new Set(wantedBy.map((w) => w.email));
-  const uniq = (links: PersonLink[]) => [...new Map(links.map((l) => [l.email, l])).values()];
+  const wantsBack = new Set(wantedBy.map((w) => w.key));
+  const uniq = (links: PersonLink[]) => [...new Map(links.map((l) => [l.key, l])).values()];
   const wants = uniq(p?.wants ?? []);
   const reported = uniq(p?.reported ?? []);
   const by = uniq(wantedBy);
@@ -59,7 +59,7 @@ export function TableHistoryPanel({ history, email }: { history: TableHistory; e
       ) : null}
 
       <div className="mt-4 grid gap-4 md:grid-cols-3">
-        <People title="Wil terugzien" links={wants} mark={(l) => (wantsBack.has(l.email) ? "✓ wederzijds" : null)} />
+        <People title="Wil terugzien" links={wants} mark={(l) => (wantsBack.has(l.key) ? "✓ wederzijds" : null)} />
         <People title="Wordt teruggezien door" links={by} />
         <People title="Gemeld door deze persoon" links={reported} tone="red" />
       </div>
@@ -117,7 +117,7 @@ function People({ title, links, mark, tone }: { title: string; links: PersonLink
       ) : (
         <ul className="mt-1 space-y-0.5 text-sm">
           {links.map((l) => (
-            <li key={l.email} className={tone === "red" ? "text-red-800" : "text-wine"}>
+            <li key={l.key} className={tone === "red" ? "text-red-800" : "text-wine"}>
               {l.name}
               {mark?.(l) ? <span className="ml-1 text-xs font-semibold text-emerald-700">{mark(l)}</span> : null}
               <span className="text-xs text-wine/45"> · {day(l.at)}</span>

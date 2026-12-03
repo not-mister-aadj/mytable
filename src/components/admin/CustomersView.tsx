@@ -318,7 +318,7 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">Mensen</p>
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-wine/45">Gasten</p>
           <h1 className="mt-1 font-serif text-4xl text-burgundy">
             Klanten <span className="text-2xl tabular-nums text-wine/40">{data.customers.length}</span>
           </h1>
@@ -480,8 +480,8 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
                           <span className="flex items-center gap-2">
                             <span className="truncate font-medium text-wine group-hover:text-burgundy">{row.displayName}</span>
                             {row.member ? (
-                              <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                                {row.member === "free" ? "Gratis lid" : "Club member"}
+                              <span className="shrink-0 rounded-full bg-burgundy/[0.08] px-2 py-0.5 text-[11px] font-medium text-burgundy">
+                                {row.member === "free" ? "gratis lid" : "lid"}
                               </span>
                             ) : null}
                           </span>

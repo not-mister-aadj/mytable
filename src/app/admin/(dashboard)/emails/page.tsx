@@ -72,6 +72,8 @@ export default async function AdminEmailsPage({ searchParams }: Props) {
       auto: mail.auto,
       to: mail.to,
       sent: n?.sent ?? 0,
+      week: n?.week ?? 0,
+      lastSentAt: n?.lastSentAt ?? null,
       opened: n?.opened ?? { part: 0, total: 0 },
       clicked: n?.clicked ?? { part: 0, total: 0 },
       booked: n?.booked ?? null,

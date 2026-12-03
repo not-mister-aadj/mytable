@@ -78,7 +78,17 @@ export type InvitesDashboard = {
   perEvent: InviteEventRow[];
   people: InvitePersonRow[];
   health: { sent7: number; bounced7: number; spam7: number };
+  /** Last 8 weeks, oldest first: invites sent, of those clicked and booked within ENGAGE_DAYS. */
+  weeks: InviteWeek[];
 };
+
+export type InviteWeek = { start: string; sent: number; clicked: number; booked: number };
+
+/** Monday 00:00 (UTC) of the week a date falls in. */
+function weekStart(d: Date): number {
+  const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  return t - ((new Date(t).getUTCDay() + 6) % 7) * DAY;
+}
 
 const dayOf = (d: Date) => amsterdamParts(d).day;
 
@@ -213,6 +223,23 @@ export async function getInvitesDashboard(): Promise<InvitesDashboard> {
       `)) as unknown as Array<{ last_event: string | null }>)
     : [];
 
+  const thisWeek = weekStart(now);
+  const weeks: InviteWeek[] = Array.from({ length: 8 }, (_, i) => ({
+    start: new Date(thisWeek - (7 - i) * 7 * DAY).toISOString(),
+    sent: 0,
+    clicked: 0,
+    booked: 0,
+  }));
+  for (const s of sends) {
+    if (s.status !== "sent" || !s.sentAt || s.kind === "checkin") continue;
+    const i = 7 - Math.round((thisWeek - weekStart(s.sentAt)) / (7 * DAY));
+    if (i < 0 || i > 7) continue;
+    const at = s.sentAt.getTime();
+    weeks[i].sent++;
+    if ((clicksBySend.get(s.id) ?? []).length > 0) weeks[i].clicked++;
+    if ((bookingsBy.get(s.emailNormalized) ?? []).some((b) => b.at.getTime() > at && b.at.getTime() <= at + ENGAGE_DAYS * DAY)) weeks[i].booked++;
+  }
+
   const runs = await db
     .select()
     .from(inviteRuns)
@@ -258,5 +285,6 @@ export async function getInvitesDashboard(): Promise<InvitesDashboard> {
       bounced7: problems.filter((p) => p.last_event === "bounced").length,
       spam7: problems.filter((p) => p.last_event === "complained").length,
     },
+    weeks,
   };
 }

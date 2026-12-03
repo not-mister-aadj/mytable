@@ -5,6 +5,8 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { ambassadorCopy } from "@/lib/ambassadors/copy";
 import { AMBASSADOR_BUCKET, whatsappLink } from "@/lib/ambassadors/validate";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { StatusSwitch, StatusTiles, statusInfo, type PartnerStatus } from "@/components/admin/StatusTiles";
+import { setAmbassadorStatusAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +16,15 @@ const dateLabel = (d: Date) =>
   new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }).format(d);
 
 /** Applications from /ambassadors, newest first; documents open through a signed link. */
-export default async function AdminAmbassadorsPage() {
+export default async function AdminAmbassadorsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   await requireAdmin();
   if (!isDbConfigured()) return <p>Database niet geconfigureerd.</p>;
-  const rows = await getDb().select().from(ambassadorApplications).orderBy(desc(ambassadorApplications.createdAt)).limit(200);
+  const all = await getDb().select().from(ambassadorApplications).orderBy(desc(ambassadorApplications.createdAt)).limit(500);
+  const wanted = (await searchParams).status;
+  const filter = (["new", "talking", "active", "stopped"] as const).find((s) => s === wanted) ?? null;
+  const counts: Record<PartnerStatus, number> = { new: 0, talking: 0, active: 0, stopped: 0 };
+  for (const r of all) counts[statusInfo(r.status).id]++;
+  const rows = filter ? all.filter((r) => statusInfo(r.status).id === filter) : all;
 
   const paths = rows.map((r) => r.motivationPath).filter((p): p is string => Boolean(p));
   const links = new Map<string, string>();
@@ -29,22 +36,32 @@ export default async function AdminAmbassadorsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex items-end justify-between gap-4">
+      <header>
+        <p className="text-xs font-medium uppercase tracking-[0.12em] text-wine/45">Groei</p>
         <h1 className="font-serif text-3xl text-burgundy">Ambassadors</h1>
-        <span className="text-sm text-wine/55">{rows.length}</span>
       </header>
 
+      <StatusTiles counts={counts} active={filter} href={(s) => (s ? `?status=${s}` : "?")} />
+
       {rows.length === 0 ? (
-        <p className="text-wine/55">-</p>
+        <p className="rounded-xl border border-dashed border-border-subtle bg-beige/50 px-6 py-12 text-center text-wine/60">-</p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="grid gap-3 xl:grid-cols-2">
           {rows.map((r) => (
-            <li key={r.id} className="rounded-xl border border-wine/10 bg-white px-5 py-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div className="font-semibold text-wine">
-                  {r.name} <span className="font-normal text-wine/55">· {r.city}</span>
+            <li key={r.id} className={`rounded-xl border border-border-subtle bg-beige/60 px-5 py-4 ${statusInfo(r.status).id === "stopped" ? "opacity-60" : ""}`}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-burgundy/[0.08] font-serif text-lg text-burgundy">
+                    {r.name.trim().charAt(0).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-wine">{r.name}</p>
+                    <p className="text-xs text-wine/55">
+                      {r.city} · {dateLabel(r.createdAt)}
+                    </p>
+                  </div>
                 </div>
-                <div className="text-xs text-wine/45">{dateLabel(r.createdAt)}</div>
+                <StatusSwitch id={r.id} status={statusInfo(r.status).id} action={setAmbassadorStatusAction} />
               </div>
               <dl className="mt-3 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
                 <Row label="E-mail">

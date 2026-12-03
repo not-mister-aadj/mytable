@@ -17,24 +17,24 @@ export function resolveCustomerStatus(input: {
 export function customerStatusLabel(status: CustomerStatusKey): string {
   switch (status) {
     case "repeat":
-      return "Terugkerende gast";
+      return "terug";
     case "paying":
-      return "Betalende gast";
+      return "1 keer";
     case "payment_issue":
-      return "Betalingsprobleem";
+      return "betaling mislukt";
     case "waitlist_only":
-      return "Alleen wachtlijst";
+      return "wachtlijst";
     default:
-      return "Nieuw";
+      return "nieuw";
   }
 }
 
 export function customerStatusPillClass(status: CustomerStatusKey): string {
   switch (status) {
     case "repeat":
-      return "bg-gold/15 text-wine ring-gold/30";
-    case "paying":
       return "bg-emerald-50 text-emerald-800 ring-emerald-200/60";
+    case "paying":
+      return "bg-amber-50 text-amber-800 ring-amber-200/60";
     case "payment_issue":
       return "bg-red-50 text-red-800 ring-red-200/60";
     case "waitlist_only":

@@ -6,9 +6,6 @@ import { useMemo, useState, useTransition } from "react";
 import { adminPath } from "@/lib/admin-url";
 import {
   OUTREACH_MANUAL_MAIL_DRAFT,
-  OUTREACH_STATUSES,
-  OUTREACH_STATUS_LABELS,
-  type OutreachStatus,
 } from "@/lib/outreach/constants";
 import type { OutreachProspectRow } from "@/lib/outreach/prospects-data";
 import type { OutreachTemplateRow } from "@/lib/outreach/templates-data";
@@ -28,37 +25,48 @@ import {
   type VenueType,
 } from "@/lib/outreach/venue-type";
 
-type FilterKey = "all" | "todo" | "waiting" | "replied" | "won";
+type Stage = "todo" | "mailed" | "replied" | "won" | "lost";
+type FilterKey = "all" | Stage | "followup" | "call";
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: "all", label: "Alles" },
-  { key: "todo", label: "Nog niet gemaild" },
-  { key: "waiting", label: "Wacht op antwoord" },
-  { key: "replied", label: "Geantwoord" },
+/** Days after the last mail without an answer before it needs a follow-up. */
+const FOLLOW_UP_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+const PIPELINE: { key: Stage; label: string }[] = [
+  { key: "todo", label: "Te benaderen" },
+  { key: "mailed", label: "Gemaild" },
+  { key: "replied", label: "Gereageerd" },
   { key: "won", label: "Partner" },
 ];
 
 function formatDate(iso: string | null): string {
-  if (!iso) return "—";
+  if (!iso) return "–";
   return new Intl.DateTimeFormat("nl-NL", {
     day: "numeric",
     month: "short",
   }).format(new Date(iso));
 }
 
-function matchesFilter(row: OutreachProspectRow, filter: FilterKey): boolean {
-  switch (filter) {
-    case "todo":
-      return row.messageCount === 0 && row.status === "new";
-    case "waiting":
-      return row.status === "contacted";
-    case "replied":
-      return ["replied", "interested", "meeting"].includes(row.status);
-    case "won":
-      return row.status === "partner";
-    default:
-      return true;
-  }
+function stageOf(row: OutreachProspectRow): Stage {
+  if (row.status === "partner") return "won";
+  if (["replied", "interested", "meeting"].includes(row.status)) return "replied";
+  if (["not_interested", "bounced", "unsubscribed"].includes(row.status)) return "lost";
+  if (row.status === "contacted" || row.messageCount > 0) return "mailed";
+  return "todo";
+}
+
+/** Days since the last mail when it is waiting too long for an answer, else null. */
+function overdueDays(row: OutreachProspectRow, now: number): number | null {
+  if (stageOf(row) !== "mailed" || row.replyCount > 0 || !row.lastSentAt) return null;
+  const days = Math.floor((now - new Date(row.lastSentAt).getTime()) / DAY_MS);
+  return days >= FOLLOW_UP_DAYS ? days : null;
+}
+
+function matchesFilter(row: OutreachProspectRow, filter: FilterKey, now: number): boolean {
+  if (filter === "all") return true;
+  if (filter === "followup") return overdueDays(row, now) !== null;
+  if (filter === "call") return !row.email && stageOf(row) === "todo";
+  return stageOf(row) === filter;
 }
 
 function MapPinIcon() {
@@ -103,15 +111,51 @@ const SORTERS: Record<
     b.replyCount * 100 + b.openedCount - (a.replyCount * 100 + a.openedCount),
 };
 
-function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-border-subtle/80 bg-cream/60 p-5 shadow-[0_8px_30px_rgba(43,13,18,0.03)]">
-      <p className="text-xs font-medium uppercase tracking-[0.08em] text-wine/50">
-        {label}
-      </p>
-      <p className="mt-2 font-serif text-3xl text-burgundy">{value}</p>
-      {hint ? <p className="mt-1 text-xs text-wine/50">{hint}</p> : null}
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full px-3 py-1.5 text-sm transition ${on ? "bg-burgundy text-cream" : "border border-border-subtle bg-cream text-wine hover:border-burgundy/30"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function StageTile({
+  label,
+  count,
+  sub,
+  on,
+  tone,
+  onClick,
+}: {
+  label: string;
+  count: number;
+  sub?: string;
+  on: boolean;
+  tone?: "bad" | "good" | "muted";
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex min-w-0 flex-col gap-0.5 rounded-xl border p-3 text-left transition ${
+        on ? "border-burgundy bg-burgundy/[0.05] ring-1 ring-burgundy/30" : "border-border-subtle bg-beige/60 hover:border-burgundy/30"
+      }`}
+    >
+      <span className="text-xs font-medium text-wine/55">{label}</span>
+      <span
+        className={`font-serif text-2xl leading-tight tabular-nums ${
+          tone === "bad" && count > 0 ? "text-red-700" : tone === "good" ? "text-emerald-700" : tone === "muted" ? "text-wine/50" : "text-burgundy"
+        }`}
+      >
+        {count}
+      </span>
+      <span className="h-4 truncate text-[11px] text-wine/50">{sub ?? ""}</span>
+    </button>
   );
 }
 
@@ -127,7 +171,6 @@ export function OutreachView({
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<FilterKey>("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | OutreachStatus>("all");
   const [cityFilter, setCityFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState<"all" | VenueType>("all");
   const [search, setSearch] = useState("");
@@ -142,11 +185,13 @@ export function OutreachView({
   const [importCity, setImportCity] = useState("Rotterdam");
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [now] = useState(() => Date.now());
 
-  const cities = useMemo(
-    () => [...new Set(prospects.map((row) => row.city))].sort(),
-    [prospects],
-  );
+  const cities = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of prospects) counts.set(row.city, (counts.get(row.city) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [prospects]);
 
   const typeCounts = useMemo(() => {
     const counts = new Map<VenueType, number>();
@@ -160,8 +205,7 @@ export function OutreachView({
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     const rows = prospects.filter((row) => {
-      if (!matchesFilter(row, filter)) return false;
-      if (statusFilter !== "all" && row.status !== statusFilter) return false;
+      if (!matchesFilter(row, filter, now)) return false;
       if (cityFilter !== "all" && row.city !== cityFilter) return false;
       if (typeFilter !== "all" && venueType(row.category) !== typeFilter) {
         return false;
@@ -172,19 +216,26 @@ export function OutreachView({
         .some((value) => value!.toLowerCase().includes(query));
     });
     return [...rows].sort(SORTERS[sort]);
-  }, [prospects, filter, statusFilter, cityFilter, typeFilter, search, sort]);
+  }, [prospects, filter, cityFilter, typeFilter, search, sort, now]);
 
-  /** The "what do I do next" numbers; the funnel below carries the rates. */
-  const stats = useMemo(() => {
-    const todo = prospects.filter(
-      (row) => row.messageCount === 0 && row.status === "new" && row.email,
+  /** Counts per pipeline step, in the chosen city and type. */
+  const stages = useMemo(() => {
+    const scope = prospects.filter(
+      (row) => (cityFilter === "all" || row.city === cityFilter) && (typeFilter === "all" || venueType(row.category) === typeFilter),
     );
+    const count = (f: FilterKey) => scope.filter((row) => matchesFilter(row, f, now)).length;
     return {
-      todo: todo.length,
-      noEmail: prospects.filter((row) => !row.email).length,
-      replied: prospects.filter((row) => row.replyCount > 0).length,
+      todo: count("todo"),
+      mailed: count("mailed"),
+      replied: count("replied"),
+      won: count("won"),
+      lost: count("lost"),
+      followup: count("followup"),
+      call: count("call"),
     };
-  }, [prospects]);
+  }, [prospects, cityFilter, typeFilter, now]);
+  const reached = stages.mailed + stages.replied + stages.won;
+  const pct = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 100)}%` : "");
 
   const funnel = useMemo(() => buildOutreachFunnel(filtered), [filtered]);
 
@@ -279,12 +330,8 @@ export function OutreachView({
     <div className="space-y-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">
-            MyTable
-          </p>
-          <h1 className="mt-2 font-serif text-3xl text-burgundy sm:text-4xl">
-            Outreach
-          </h1>
+          <p className="text-xs font-medium uppercase tracking-[0.12em] text-wine/45">Bars</p>
+          <h1 className="font-serif text-3xl text-burgundy">Outreach</h1>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           <button
@@ -359,49 +406,72 @@ export function OutreachView({
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="Nog te mailen"
-          value={String(stats.todo)}
-          hint="met e-mailadres"
-        />
-        <StatCard
-          label="Antwoorden"
-          value={String(stats.replied)}
-          hint="zaken die reageerden"
-        />
-        <StatCard
-          label="Bellen"
-          value={String(stats.noEmail)}
-          hint="geen e-mailadres"
-        />
-      </div>
-
-      <div className="space-y-4 rounded-2xl border border-border-subtle/80 bg-cream/60 p-5 shadow-[0_8px_30px_rgba(43,13,18,0.03)] sm:p-6">
-        <div className="flex flex-wrap gap-2">
-          {FILTERS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setFilter(item.key)}
-              className={`rounded-full border px-3.5 py-2 text-sm font-medium transition ${
-                filter === item.key
-                  ? "border-burgundy/40 bg-burgundy/[0.06] text-burgundy"
-                  : "border-border-subtle bg-cream text-wine hover:border-burgundy/40"
-              }`}
-            >
-              {item.label}
-            </button>
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+          {PIPELINE.map((p) => (
+            <StageTile
+              key={p.key}
+              label={p.label}
+              count={stages[p.key]}
+              sub={
+                p.key === "mailed"
+                  ? `${pct(reached, stages.todo + reached)} bereikt`
+                  : p.key === "replied"
+                    ? `${pct(stages.replied + stages.won, reached)} reageerde`
+                    : p.key === "won"
+                      ? `${pct(stages.won, stages.replied + stages.won)} werd partner`
+                      : undefined
+              }
+              tone={p.key === "won" ? "good" : undefined}
+              on={filter === p.key}
+              onClick={() => setFilter(filter === p.key ? "all" : p.key)}
+            />
+          ))}
+          <StageTile
+            label="Opvolgen"
+            count={stages.followup}
+            sub={`${FOLLOW_UP_DAYS}+ dagen stil`}
+            tone="bad"
+            on={filter === "followup"}
+            onClick={() => setFilter(filter === "followup" ? "all" : "followup")}
+          />
+          <StageTile
+            label="Bellen"
+            count={stages.call}
+            sub="geen e-mailadres"
+            on={filter === "call"}
+            onClick={() => setFilter(filter === "call" ? "all" : "call")}
+          />
+          <StageTile
+            label="Afgevallen"
+            count={stages.lost}
+            sub="nee of bounce"
+            tone="muted"
+            on={filter === "lost"}
+            onClick={() => setFilter(filter === "lost" ? "all" : "lost")}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Chip on={cityFilter === "all"} onClick={() => setCityFilter("all")}>
+            Alle steden
+          </Chip>
+          {cities.map(([city, n]) => (
+            <Chip key={city} on={cityFilter === city} onClick={() => setCityFilter(city)}>
+              {city}
+              <span className="ml-1 text-[11px] opacity-60">{n}</span>
+            </Chip>
           ))}
         </div>
+      </div>
 
+      <div className="space-y-4 rounded-xl border border-border-subtle bg-beige/60 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <input
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Zoek op naam, e-mail of adres…"
-            className="w-full max-w-md rounded-full border border-border-subtle bg-cream px-4 py-2.5 text-sm text-wine outline-none transition focus:border-burgundy/40 focus:ring-2 focus:ring-burgundy/10"
+            placeholder="Zoek op naam, e-mail of adres"
+            className="w-full max-w-md rounded-full border border-border-subtle bg-cream px-4 py-2 text-sm text-wine outline-none transition focus:border-burgundy/40 focus:ring-2 focus:ring-burgundy/10"
           />
           <div className="flex flex-wrap items-center gap-3">
             <select
@@ -416,34 +486,6 @@ export function OutreachView({
               {VENUE_TYPES.filter((type) => typeCounts.has(type)).map((type) => (
                 <option key={type} value={type}>
                   {VENUE_TYPE_LABELS[type]} ({typeCounts.get(type)})
-                </option>
-              ))}
-            </select>
-            <select
-              value={statusFilter}
-              onChange={(event) =>
-                setStatusFilter(event.target.value as "all" | OutreachStatus)
-              }
-              className="rounded-full border border-border-subtle bg-cream px-3.5 py-2 text-sm text-wine outline-none focus:border-burgundy/40"
-              aria-label="Filter op status"
-            >
-              <option value="all">Alle statussen</option>
-              {OUTREACH_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {OUTREACH_STATUS_LABELS[status]}
-                </option>
-              ))}
-            </select>
-            <select
-              value={cityFilter}
-              onChange={(event) => setCityFilter(event.target.value)}
-              className="rounded-full border border-border-subtle bg-cream px-3.5 py-2 text-sm text-wine outline-none focus:border-burgundy/40"
-              aria-label="Filter op stad"
-            >
-              <option value="all">Alle steden</option>
-              {cities.map((city) => (
-                <option key={city} value={city}>
-                  {city}
                 </option>
               ))}
             </select>
@@ -526,16 +568,16 @@ export function OutreachView({
 
       <OutreachFunnelPanel funnel={funnel} />
 
-      <div className="divide-y divide-border-subtle/60 overflow-hidden rounded-2xl border border-border-subtle/80 bg-beige">
+      <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-beige/60">
         {filtered.length === 0 ? (
           <p className="p-6 text-sm text-wine/60">
-            Geen zaken in dit filter. Importeer een CSV om te beginnen.
+            –
           </p>
         ) : (
           filtered.map((row) => (
             <div
               key={row.id}
-              className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4"
+              className={`flex flex-col gap-3 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-4 ${overdueDays(row, now) !== null ? "border-l-[3px] border-l-red-700" : ""}`}
             >
               <input
                 type="checkbox"
@@ -574,9 +616,15 @@ export function OutreachView({
                   </a>
                 ) : null}
                 <OutreachStatusPill status={row.status} />
-                <span className="text-wine/50" title="Laatst gemaild">
-                  {formatDate(row.lastSentAt)}
-                </span>
+                {overdueDays(row, now) !== null ? (
+                  <span className="rounded-full bg-red-50 px-2 py-0.5 font-semibold text-red-800" title={`Laatst gemaild ${formatDate(row.lastSentAt)}`}>
+                    opvolgen · {overdueDays(row, now)} dagen
+                  </span>
+                ) : (
+                  <span className="text-wine/50" title="Laatst gemaild">
+                    {formatDate(row.lastSentAt)}
+                  </span>
+                )}
                 {row.openedCount > 0 ? (
                   <span className="text-burgundy" title="Geopende mails">
                     {row.openedCount}× open

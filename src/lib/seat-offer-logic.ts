@@ -1,6 +1,7 @@
 // A seat that came free after a late cancellation ("Kun je toch niet?") is
-// offered to the people on that Sunday's waitlist who fit the group by age.
-// The Sunday stays full on the site: only who got the mail can book it.
+// offered first to the people on that Sunday's waitlist who fit the group by
+// age. Nobody fits, or nobody takes it within OPEN_AFTER_HOURS: the seat goes
+// back on sale on the site for everyone.
 // Pure rules, no database. See seat-offer.ts for the rest.
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -14,6 +15,8 @@ export const QUIET_UNTIL_HOUR = 8;
 /** This close to the Sunday the groups are largely made: the seat is cheaper. */
 export const DISCOUNT_WITHIN_DAYS = 3;
 export const DISCOUNT_PCT = 50;
+/** After the offer mails, the waitlist has this long before the seat is on sale for everyone. */
+export const OPEN_AFTER_HOURS = 3;
 /** A waitlister fits a group when their age is within its ages, give or take this. */
 export const AGE_SLACK_YEARS = 5;
 
@@ -39,6 +42,23 @@ export function offerMoment(startsAt: Date, now: Date): Date | null {
     for (let i = 0; i < 48 && isQuiet(at); i++) at = new Date(at.getTime() + 15 * 60 * 1000);
   }
   return startsAt.getTime() - at.getTime() >= OFFER_MIN_HOURS_BEFORE * HOUR_MS ? at : null;
+}
+
+/**
+ * Does a freed seat go back on sale for everyone at `now`? When the offer
+ * went out to nobody (nobody fit), or OPEN_AFTER_HOURS after it went out
+ * and still nobody took it. Not while someone is paying for it, and not
+ * once the Sunday has started.
+ */
+export function seatOpensForAll(
+  release: { offeredAt: Date | null; offeredCount: number; claimed: boolean; opened: boolean; heldUntil: Date | null },
+  startsAt: Date,
+  now: Date,
+): boolean {
+  if (release.claimed || release.opened || !release.offeredAt) return false;
+  if (startsAt.getTime() <= now.getTime()) return false;
+  if (release.heldUntil && release.heldUntil.getTime() > now.getTime()) return false;
+  return release.offeredCount === 0 || now.getTime() - release.offeredAt.getTime() >= OPEN_AFTER_HOURS * HOUR_MS;
 }
 
 /** Still time to send (or book) an offer at `now`? */

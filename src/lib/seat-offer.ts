@@ -10,18 +10,19 @@ import { amsterdamDistrict, DISTRICT_LABELS, isAmsterdam } from "@/lib/jouw-tafe
 import { resolveSeatPriceCents } from "@/lib/jouw-tafel/logic";
 import { getRunningMembershipByEmail, membershipSnapshot } from "@/lib/membership/data";
 import { memberBookingDecision } from "@/lib/membership/logic";
-import { ageFitsGroup, languageFitsGroup, offerDiscountPct, offerMoment, offerPriceCents, offerStillOpen } from "@/lib/seat-offer-logic";
+import { ageFitsGroup, languageFitsGroup, offerDiscountPct, offerMoment, offerPriceCents, offerStillOpen, seatOpensForAll } from "@/lib/seat-offer-logic";
 import { getTokenSecrets } from "@/lib/sunday-table-intro";
 import { tablePageUrl } from "@/lib/table-page";
 import { venueTransit } from "@/lib/venue-about";
 import { eventGroups } from "@/db/schema";
 
 /**
- * A seat that came free after "Kun je toch niet?" (late-cancel.ts). The
- * Sunday stays full on the site. The seat is offered by mail to the people on
- * that Sunday's waitlist who fit the group with the gap (age, and the table's
- * language); the first to pay has it and joins that group. Nobody fits, or
- * the start is too near: the seat stays shut. Rules in seat-offer-logic.ts.
+ * A seat that came free after "Kun je toch niet?" (late-cancel.ts). First it
+ * is offered by mail to the people on that Sunday's waitlist who fit the
+ * group with the gap (age, and the table's language); the first to pay has
+ * it and joins that group. Nobody fits, or nobody takes it within a few
+ * hours: it goes back on sale on the site for everyone (openUnclaimedSeats).
+ * Too near the start: the seat stays shut. Rules in seat-offer-logic.ts.
  */
 
 const PURPOSE = "seat-offer";
@@ -103,7 +104,7 @@ export async function loadSeatOffer(token: string, now: Date = new Date()): Prom
   const state =
     claimedBy?.email.trim().toLowerCase() === claim.email
       ? "yours"
-      : release.claimedBookingId || heldByOther
+      : release.claimedBookingId || release.openedAt || heldByOther
         ? "taken"
         : offerStillOpen(event.startsAt, now) && event.workflowStatus === "published"
           ? "open"
@@ -156,6 +157,7 @@ export async function holdSeatOffer(releaseId: string, email: string, now: Date 
       and(
         eq(seatReleases.id, releaseId),
         isNull(seatReleases.claimedBookingId),
+        isNull(seatReleases.openedAt),
         sql`(${seatReleases.heldUntil} is null or ${seatReleases.heldUntil} < ${now.toISOString()}::timestamptz or ${seatReleases.heldBy} = ${me})`,
       ),
     )
@@ -321,6 +323,41 @@ export async function sendDueSeatOffers(now: Date = new Date()): Promise<SeatOff
   return results;
 }
 
+/**
+ * Seats nobody on the waitlist fit or took (seatOpensForAll): back on sale
+ * on the site for everyone, by growing the Sunday by the seat. The cancelled
+ * booking keeps counting as sold, so this is what makes room. Hourly cron,
+ * and right after a cancellation.
+ */
+export async function openUnclaimedSeats(now: Date = new Date()): Promise<{ releaseId: string; eventId: string }[]> {
+  const db = getDb();
+  const rows = await db
+    .select({ release: seatReleases, event: events })
+    .from(seatReleases)
+    .innerJoin(events, eq(events.id, seatReleases.eventId))
+    .where(and(isNull(seatReleases.claimedBookingId), isNull(seatReleases.openedAt), sql`${seatReleases.offeredAt} is not null`, sql`${events.startsAt} > ${now.toISOString()}::timestamptz`));
+  const opened: { releaseId: string; eventId: string }[] = [];
+  for (const { release, event } of rows) {
+    if (event.workflowStatus !== "published") continue;
+    const due = seatOpensForAll(
+      { offeredAt: release.offeredAt, offeredCount: release.offeredTo.length, claimed: false, opened: false, heldUntil: release.heldUntil },
+      event.startsAt,
+      now,
+    );
+    if (!due) continue;
+    // Marked first, so two runs cannot both make room.
+    const [mine] = await db
+      .update(seatReleases)
+      .set({ openedAt: now })
+      .where(and(eq(seatReleases.id, release.id), isNull(seatReleases.openedAt), isNull(seatReleases.claimedBookingId)))
+      .returning({ id: seatReleases.id });
+    if (!mine) continue;
+    await seatOfferRoom(event.id, 1);
+    opened.push({ releaseId: release.id, eventId: event.id });
+  }
+  return opened;
+}
+
 const euros = (cents: number) => (cents % 100 === 0 ? `€${cents / 100}` : `€${(cents / 100).toFixed(2).replace(".", ",")}`);
 
 /** The offer, as a mail that reads like a personal one. */
@@ -380,7 +417,9 @@ export function releaseLine(release: Release, result: SeatOfferResult | undefine
     const at = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "short", hour: "2-digit", minute: "2-digit" }).format(release.offerAt);
     return `Plek wordt aangeboden: ${at}`;
   }
-  return result.sent > 0 ? `Plek aangeboden aan ${result.sent} van de wachtlijst` : "Plek niet aangeboden: niemand op de wachtlijst past";
+  return result.sent > 0
+    ? `Plek aangeboden aan ${result.sent} van de wachtlijst, na 3 uur weer te boeken op de site`
+    : "Niemand op de wachtlijst past: plek weer te boeken op de site";
 }
 
 export type { Release as SeatRelease };

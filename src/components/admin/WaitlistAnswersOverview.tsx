@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { WaitlistAnswerPerson } from "@/lib/admin-waitlist-answers-data";
-import { adminPath } from "@/lib/admin-url";
+import { WaitlistHeader } from "@/components/admin/WaitlistHeader";
 import {
   AGE_LABELS,
   TICKET_PRICE_LABELS,
@@ -202,22 +201,7 @@ export function WaitlistAnswersOverview({
 
   return (
     <div className="space-y-8">
-      <div>
-        <Link
-          href={adminPath("/customers")}
-          className="text-sm text-wine/55 transition hover:text-burgundy"
-        >
-          ← Alle klanten
-        </Link>
-        <h1 className="mt-3 font-serif text-3xl text-burgundy sm:text-4xl">
-          Wachtlijstantwoorden
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-wine/65">
-          Eén regel per persoon op de wachtlijst, met de laatst ingevulde
-          vragenlijst. Meerkeuzevragen tellen per gekozen antwoord, dus de
-          percentages kunnen samen boven de 100% uitkomen.
-        </p>
-      </div>
+      <WaitlistHeader active="antwoorden" />
 
       <div className="flex flex-wrap items-center gap-3">
         <select

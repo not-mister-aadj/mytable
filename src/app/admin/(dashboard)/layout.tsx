@@ -5,8 +5,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-// Five sections, each with its own pages. "Vandaag" is what needs doing; the
-// rest follows the work: Sundays, people, growth, settings.
+// "Vandaag" is what needs doing; the rest follows the work: the Sundays, the
+// guests, the bars and growing.
 type NavDef = { label: string; path: string; exact?: boolean; matchAlso?: string[]; children?: NavDef[] };
 const NAV: NavDef[] = [
   { label: "Vandaag", path: "/", exact: true },
@@ -21,15 +21,19 @@ const NAV: NavDef[] = [
     ],
   },
   {
-    label: "Mensen",
+    label: "Gasten",
     path: "/customers",
     children: [
       { label: "Klanten", path: "/customers" },
-      { label: "Wachtlijst", path: "/priority-list" },
-      { label: "Wachtlijstantwoorden", path: "/customers/antwoorden" },
-      { label: "Mails", path: "/emails", matchAlso: ["/email-preview"] },
-      { label: "Ambassadors", path: "/ambassadors" },
-      { label: "Creators", path: "/creators" },
+      { label: "Wachtlijst", path: "/priority-list", matchAlso: ["/customers/antwoorden"] },
+    ],
+  },
+  {
+    label: "Bars",
+    path: "/venues",
+    children: [
+      { label: "Partners", path: "/venues" },
+      { label: "Outreach", path: "/outreach" },
     ],
   },
   {
@@ -37,15 +41,9 @@ const NAV: NavDef[] = [
     path: "/invites",
     children: [
       { label: "Uitnodigingen", path: "/invites" },
-      { label: "Outreach", path: "/outreach" },
-    ],
-  },
-  {
-    label: "Instellingen",
-    path: "/venues",
-    children: [
-      { label: "Venues", path: "/venues" },
-      { label: "Types", path: "/experience-types" },
+      { label: "Mails", path: "/emails", matchAlso: ["/email-preview"] },
+      { label: "Ambassadors", path: "/ambassadors" },
+      { label: "Creators", path: "/creators" },
     ],
   },
 ];

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { bookings, customers, events } from "@/db/schema";
 import { getDb } from "@/db/index";
 import { reservationCode } from "@/lib/booking-display";
@@ -119,7 +119,13 @@ export async function getAdminBookingsPageData(): Promise<AdminBookingsPageData>
   await reconcileEventSpotsSold(upcomingPublished.map((e) => e.id));
 
   const rows = await db
-    .select({ booking: bookings, event: events, customer: customers })
+    .select({
+      booking: bookings,
+      event: events,
+      customer: customers,
+      // Paid before this booking, by the same customer (over all bookings, not only the loaded ones).
+      earlier: sql<boolean>`exists (select 1 from bookings p where p.customer_id = ${bookings.customerId} and p.payment_status = 'paid' and p.created_at < ${bookings.createdAt})`,
+    })
     .from(bookings)
     .innerJoin(events, eq(bookings.eventId, events.id))
     .leftJoin(customers, eq(bookings.customerId, customers.id))
@@ -168,12 +174,12 @@ export async function getAdminBookingsPageData(): Promise<AdminBookingsPageData>
   let revenueThisWeekCents = 0;
   let guestsArrivingTomorrow = 0;
 
-  const enriched: AdminBookingRow[] = rows.map(({ booking, event, customer }) => {
+  const enriched: AdminBookingRow[] = rows.map(({ booking, event, customer, earlier }) => {
     const previousPaidCount = Math.max(
       0,
       (paidByEmail.get(booking.email) ?? 0) - 1,
     );
-    const isReturningGuest = previousPaidCount > 0;
+    const isReturningGuest = Boolean(earlier);
     const isGroup = booking.seats > 1;
     const isSolo = booking.seats === 1;
     const confirmedSeats = paidSeatsMap.get(event.id) ?? 0;
@@ -244,6 +250,10 @@ export async function getAdminBookingsPageData(): Promise<AdminBookingsPageData>
       transferredAt: booking.transferredAt?.toISOString() ?? null,
       transferredBy: booking.transferredBy,
       guestInitials: guestInitials(booking.customerName, booking.email),
+      photoUrl: customer?.photoUrl ?? null,
+      isMember: booking.membershipId !== null,
+      movedIn: booking.transferredFromBookingId !== null,
+      cancelledLateAt: booking.cancelledLateAt?.toISOString() ?? null,
       isReturningGuest,
       previousPaidCount,
       isGroup,
@@ -312,6 +322,7 @@ export async function getAdminBookingsPageData(): Promise<AdminBookingsPageData>
     cities,
     experienceTypes,
     stripeDashboardBase: getStripeDashboardBase(),
+    today: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(now),
   };
 }
 

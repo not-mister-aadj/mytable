@@ -69,6 +69,14 @@ export type AdminBookingRow = {
   transferredAt: string | null;
   transferredBy: string | null;
   guestInitials: string;
+  /** Profile photo of the customer, if any. */
+  photoUrl: string | null;
+  /** A club member's own seat. */
+  isMember: boolean;
+  /** Made by moving another booking (not a new sale). */
+  movedIn: boolean;
+  /** Cancelled late: paid, but not coming. */
+  cancelledLateAt: string | null;
   isReturningGuest: boolean;
   previousPaidCount: number;
   isGroup: boolean;
@@ -94,4 +102,6 @@ export type AdminBookingsPageData = {
   cities: string[];
   experienceTypes: string[];
   stripeDashboardBase: string;
+  /** Today in Amsterdam (YYYY-MM-DD), for the tiles. */
+  today: string;
 };

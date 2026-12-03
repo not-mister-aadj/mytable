@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { AdminSearch } from "@/components/admin/AdminSearch";
 
 export type AdminNavItem = {
   label: string;
@@ -203,9 +202,12 @@ export function AdminShell({
     };
   }, [menuOpen]);
 
-  useEffect(() => {
+  // A new page closes the menu.
+  const [prevPath, setPrevPath] = useState(pathname);
+  if (prevPath !== pathname) {
+    setPrevPath(pathname);
     setMenuOpen(false);
-  }, [pathname]);
+  }
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -256,8 +258,6 @@ export function AdminShell({
         >
           MyTable Admin
         </Link>
-
-        <AdminSearch />
 
         <SidebarNav
           navItems={navItems}

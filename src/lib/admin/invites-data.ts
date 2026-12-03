@@ -1,8 +1,8 @@
 import { desc, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db/index";
-import { events, inviteClicks, inviteRuns, inviteSends } from "@/db/schema";
+import { events, inviteClicks, invitePrefChanges, inviteRuns, inviteSends } from "@/db/schema";
 import { followedCities, loadPeople, personEngagement } from "@/lib/invites/engine";
-import { amsterdamParts, dailyCap, ENGAGE_DAYS } from "@/lib/invites/logic";
+import { amsterdamParts, CHECKIN_WAIT_DAYS, dailyCap, ENGAGE_DAYS } from "@/lib/invites/logic";
 import { getInviteSettings, needsApproval, type InviteSettings } from "@/lib/invites/settings";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -80,9 +80,12 @@ export type InvitesDashboard = {
   health: { sent7: number; bounced7: number; spam7: number };
   /** Last 8 weeks, oldest first: invites sent, of those clicked and booked within ENGAGE_DAYS. */
   weeks: InviteWeek[];
+  /** People who ever got an invite. */
+  recipients: number;
 };
 
-export type InviteWeek = { start: string; sent: number; clicked: number; booked: number };
+/** Per week: invites sent, clicked and booked; people who unsubscribed or were stopped. */
+export type InviteWeek = { start: string; sent: number; clicked: number; booked: number; unsubscribed: number; stopped: number };
 
 /** Monday 00:00 (UTC) of the week a date falls in. */
 function weekStart(d: Date): number {
@@ -229,7 +232,29 @@ export async function getInvitesDashboard(): Promise<InvitesDashboard> {
     sent: 0,
     clicked: 0,
     booked: 0,
+    unsubscribed: 0,
+    stopped: 0,
   }));
+  const weekIndex = (d: Date) => {
+    const i = 7 - Math.round((thisWeek - weekStart(d)) / (7 * DAY));
+    return i >= 0 && i <= 7 ? i : null;
+  };
+  const unsubs = await db
+    .select({ at: invitePrefChanges.changedAt })
+    .from(invitePrefChanges)
+    .where(sql`${invitePrefChanges.unsubscribed}`)
+    .catch(() => [] as Array<{ at: Date }>);
+  for (const u of unsubs) {
+    const i = weekIndex(u.at);
+    if (i !== null) weeks[i].unsubscribed++;
+  }
+  // Stopped: no click within the wait after their "Nog interesse?" mail.
+  const stoppedEmails = new Set(peopleRows.filter((p) => p.status === "Gestopt").map((p) => p.email));
+  for (const s of sends) {
+    if (s.kind !== "checkin" || s.status !== "sent" || !s.sentAt || !stoppedEmails.has(s.emailNormalized)) continue;
+    const i = weekIndex(new Date(s.sentAt.getTime() + CHECKIN_WAIT_DAYS * DAY));
+    if (i !== null) weeks[i].stopped++;
+  }
   for (const s of sends) {
     if (s.status !== "sent" || !s.sentAt || s.kind === "checkin") continue;
     const i = 7 - Math.round((thisWeek - weekStart(s.sentAt)) / (7 * DAY));
@@ -286,5 +311,6 @@ export async function getInvitesDashboard(): Promise<InvitesDashboard> {
       spam7: problems.filter((p) => p.last_event === "complained").length,
     },
     weeks,
+    recipients: new Set(sends.filter((s) => s.status === "sent").map((s) => s.emailNormalized)).size,
   };
 }

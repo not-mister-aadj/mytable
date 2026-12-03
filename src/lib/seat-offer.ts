@@ -166,9 +166,9 @@ export async function holdSeatOffer(releaseId: string, email: string, now: Date 
 }
 
 /**
- * Paid: the seat is theirs. The Sunday was full and stays full, so its
- * capacity grows by the seat (the cancelled booking keeps counting, it was
- * not refunded), and the booking joins the group with the gap. Returns true
+ * Paid: the seat is theirs. The late cancel took the seat out of the
+ * Sunday (late-cancel.ts), so its capacity grows by it again, and the booking
+ * joins the group with the gap. Returns true
  * when room was made (call before the seat is counted as sold).
  * `roomMade`: the caller already grew the Sunday (a member's seat, which is
  * booked at once and needs the room first).
@@ -325,8 +325,8 @@ export async function sendDueSeatOffers(now: Date = new Date()): Promise<SeatOff
 
 /**
  * Seats nobody on the waitlist fit or took (seatOpensForAll): back on sale
- * on the site for everyone, by growing the Sunday by the seat. The cancelled
- * booking keeps counting as sold, so this is what makes room. Hourly cron,
+ * on the site for everyone, by growing the Sunday by the seat the late
+ * cancel took out of it (late-cancel.ts). Hourly cron,
  * and right after a cancellation.
  */
 export async function openUnclaimedSeats(now: Date = new Date()): Promise<{ releaseId: string; eventId: string }[]> {

@@ -36,6 +36,16 @@ export async function cancelLate(bookingId: string, now = new Date(), reason?: s
     .where(and(eq(bookings.id, bookingId), isNull(bookings.cancelledLateAt)))
     .returning({ id: bookings.id });
   if (!marked) return { ok: true };
+  // Who cancelled is no longer sold: their seats leave the count, and the
+  // Sunday shrinks by as much so it stays full. The seat comes back on sale
+  // when it is offered and taken, or opened for everyone (seat-offer.ts).
+  await db
+    .update(events)
+    .set({
+      spotsSold: sql`GREATEST(${events.spotsSold} - ${row.booking.seats}, 0)`,
+      capacity: sql`GREATEST(${events.capacity} - ${row.booking.seats}, 0)`,
+    })
+    .where(eq(events.id, row.event.id));
   const left = await dropPlannedMailsFor(row.event.id, bookingId).catch(() => ["saturday", "morning", "feedback"]);
   await db.insert(bookingEvents).values({ bookingId, type: "cancelled_late", payload: { plannedMailsLeft: left, ...(why ? { reason: why } : {}), ...(kind ? { reasonKind: kind } : {}) } });
   // The seat goes to the Sunday's waitlist, to who fits the group (seat-offer.ts).

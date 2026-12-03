@@ -22,6 +22,8 @@ export type UpcomingSunday = {
   capacity: number;
   seatsSold: number;
   guests: number;
+  /** Seats of guests who cancelled late: paid, but not coming. */
+  cancelledSeats: number;
   /** Guests whose open questions are still empty. */
   questionsOpen: number;
   /** Guests who got the location mail for this Sunday. */
@@ -76,6 +78,7 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     capacity: number;
     seats_sold: number;
     guests: number;
+    cancelled_seats: number;
     questions_open: number;
     location_sent: number;
     saturday_sent: number;
@@ -86,13 +89,14 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
       (select array_agg(ev.venue_id order by ev.position) from event_venues ev where ev.event_id = e.id) as venue_ids,
       (select json_agg(json_build_object('id', n.id, 'body', n.body, 'created_at', n.created_at) order by n.created_at desc)
          from venue_notes n where n.event_id = e.id) as notes,
-      coalesce(sum(b.seats), 0)::int as seats_sold,
-      count(b.id)::int as guests,
-      count(b.id) filter (where coalesce(nullif(trim(b.intro_ask_me_about), ''), nullif(trim(b.intro_favorite_spot), ''), nullif(trim(b.intro_into_now), '')) is null)::int as questions_open,
-      count(b.id) filter (where exists (
+      coalesce(sum(b.seats) filter (where b.cancelled_late_at is null), 0)::int as seats_sold,
+      count(b.id) filter (where b.cancelled_late_at is null)::int as guests,
+      coalesce(sum(b.seats) filter (where b.cancelled_late_at is not null), 0)::int as cancelled_seats,
+      count(b.id) filter (where b.cancelled_late_at is null and coalesce(nullif(trim(b.intro_ask_me_about), ''), nullif(trim(b.intro_favorite_spot), ''), nullif(trim(b.intro_into_now), '')) is null)::int as questions_open,
+      count(b.id) filter (where b.cancelled_late_at is null and exists (
         select 1 from email_log l where l.email_normalized = lower(trim(b.email))
           and l.sent_at > e.starts_at - interval '10 days' and ${LOCATION_SUBJECT_SQL}))::int as location_sent,
-      count(b.id) filter (where exists (
+      count(b.id) filter (where b.cancelled_late_at is null and exists (
         select 1 from email_log l where l.email_normalized = lower(trim(b.email))
           and l.sent_at > e.starts_at - interval '4 days' and ${SATURDAY_SUBJECT}))::int as saturday_sent,
       (select count(*) from event_notify_signups n where n.event_id = e.id and n.notified_at is null)::int as notify_waiting
@@ -116,6 +120,7 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     capacity: r.capacity,
     seatsSold: r.seats_sold,
     guests: r.guests,
+    cancelledSeats: r.cancelled_seats,
     questionsOpen: r.questions_open,
     locationSent: r.location_sent,
     saturdaySent: r.saturday_sent,

@@ -642,6 +642,8 @@ export const seatReleases = pgTable("seat_releases", {
   heldUntil: timestamp("held_until", { withTimezone: true }),
   /** Taken. */
   claimedBookingId: uuid("claimed_booking_id").references(() => bookings.id, { onDelete: "set null" }),
+  /** Nobody on the waitlist fit or took it: the seat went back on sale for everyone. */
+  openedAt: timestamp("opened_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

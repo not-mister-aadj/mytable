@@ -3,7 +3,7 @@ import { getDb } from "@/db/index";
 import { bookingEvents, bookings, eventGroups, events } from "@/db/schema";
 import { dropPlannedMailsFor, sendSundayMail, shortDate } from "@/lib/admin/sunday-mails";
 import { getEmailReplyTo } from "@/lib/email/resend";
-import { releaseLine, releaseSeat, sendDueSeatOffers } from "@/lib/seat-offer";
+import { openUnclaimedSeats, releaseLine, releaseSeat, sendDueSeatOffers } from "@/lib/seat-offer";
 import { forgiveSickCancel, recordMissedSunday } from "@/lib/missed-sundays/server";
 import { CANCEL_REASON_NL, type CancelReason } from "@/lib/cancel-reasons";
 
@@ -43,6 +43,8 @@ export async function cancelLate(bookingId: string, now = new Date(), reason?: s
   try {
     const release = await releaseSeat({ bookingId, eventId: row.event.id, groupId: row.booking.groupId, startsAt: row.event.startsAt, now });
     const offered = release.offerAt && release.offerAt.getTime() <= now.getTime() ? (await sendDueSeatOffers(now)).find((r) => r.releaseId === release.id) : undefined;
+    // Nobody on the waitlist got it: on sale for everyone right away.
+    if (offered) await openUnclaimedSeats(now);
     seatLine = releaseLine(release, offered);
   } catch (error) {
     console.error("[late-cancel] offering the seat failed:", error);

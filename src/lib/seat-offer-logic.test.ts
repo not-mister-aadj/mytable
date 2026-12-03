@@ -1,7 +1,7 @@
 // Run with: npx tsx --test src/lib/seat-offer-logic.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ageFitsGroup, ageOn, languageFitsGroup, offerDiscountPct, offerMoment, offerPriceCents, offerStillOpen } from "./seat-offer-logic";
+import { ageFitsGroup, ageOn, languageFitsGroup, offerDiscountPct, offerMoment, offerPriceCents, offerStillOpen, seatOpensForAll } from "./seat-offer-logic";
 
 // Sunday 15 November 2026, 14:00 in Amsterdam (winter time: 13:00 UTC).
 const SUNDAY = new Date("2026-11-15T13:00:00Z");
@@ -48,4 +48,20 @@ test("languageFitsGroup: only-English never joins only-Dutch", () => {
   assert.equal(languageFitsGroup("both", ["dutch", "english"]), true);
   assert.equal(languageFitsGroup("english", ["both", null]), true);
   assert.equal(languageFitsGroup(null, ["dutch"]), true);
+});
+
+test("seatOpensForAll: nobody fit, or nobody took it within three hours", () => {
+  const offeredAt = new Date("2026-11-13T10:00:00Z");
+  const base = { offeredAt, offeredCount: 2, claimed: false, opened: false, heldUntil: null };
+  // Offered to nobody: open at once.
+  assert.equal(seatOpensForAll({ ...base, offeredCount: 0 }, SUNDAY, offeredAt), true);
+  // Offered to two: not yet after 2h59, open after 3h.
+  assert.equal(seatOpensForAll(base, SUNDAY, new Date("2026-11-13T12:59:00Z")), false);
+  assert.equal(seatOpensForAll(base, SUNDAY, new Date("2026-11-13T13:00:00Z")), true);
+  // Not while someone pays, not twice, not once taken, not before any offer went out, not after the start.
+  assert.equal(seatOpensForAll({ ...base, heldUntil: new Date("2026-11-13T13:20:00Z") }, SUNDAY, new Date("2026-11-13T13:00:00Z")), false);
+  assert.equal(seatOpensForAll({ ...base, opened: true }, SUNDAY, new Date("2026-11-14T10:00:00Z")), false);
+  assert.equal(seatOpensForAll({ ...base, claimed: true }, SUNDAY, new Date("2026-11-14T10:00:00Z")), false);
+  assert.equal(seatOpensForAll({ ...base, offeredAt: null }, SUNDAY, new Date("2026-11-14T10:00:00Z")), false);
+  assert.equal(seatOpensForAll({ ...base, offeredCount: 0 }, SUNDAY, new Date("2026-11-15T13:00:00Z")), false);
 });

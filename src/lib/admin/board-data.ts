@@ -139,6 +139,7 @@ export type BoardData = {
   /** Median days ahead over the Sundays in the range that already took place. */
   leadMedianRange: { days: number; tickets: number } | null;
   /** Paid bookings and ad costs in the range, per day (per week over more than three months). */
+  /** Per day; the chart starts on "day" for a short range, "week" for a longer one. */
   series: { bucket: "day" | "week"; points: DayPoint[] };
   /** Bookings made in the range against the range before. */
   booked: { seats: Kpi; revenueCents: Kpi; spendCents: number | null; costPerSeatCents: number | null };
@@ -601,29 +602,26 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
     where not a.has_next and a.email !~ '@example\.(com|org|net)$'
     order by a.last_at desc, a.email`);
 
-  // ---- bookings and ad costs in the range: per day up to three months, else per week
+  // ---- bookings and ad costs per day, a year back at least; the chart groups them by day, week or month.
   const byWeek = span > 3;
   const seriesEnd = end < addDays(now, 1) ? end : addDays(now, 1);
-  // At least 30 days (or 12 weeks), so the start of a month isn't one lonely bar; days before the range show faint.
-  const minStart = addDays(seriesEnd, byWeek ? -84 : -30);
-  const seriesStart = start < minStart ? start : minStart;
-  const step = sql.raw(byWeek ? "'week'" : "'day'");
+  const yearBack = addDays(seriesEnd, -366);
+  const seriesStart = start < yearBack ? start : yearBack;
   const seriesRows =
     seriesStart < seriesEnd
       ? await q<{ day: string; seats: number }>(sql`
     select to_char(d, 'YYYY-MM-DD') as day, coalesce(sum(b.seats), 0)::int as seats
-    from generate_series(date_trunc(${step}, ${seriesStart}::date), ${addDays(seriesEnd, -1)}::date, ${sql.raw(byWeek ? "interval '1 week'" : "interval '1 day'")}) d
-    left join bookings b on b.payment_status = 'paid' and b.amount_cents > 0 and date_trunc(${step}, b.created_at at time zone ${tz}) = d
+    from generate_series(least(date_trunc('month', ${seriesStart}::date), date_trunc('week', ${seriesStart}::date)), ${addDays(seriesEnd, -1)}::date, interval '1 day') d
+    left join bookings b on b.payment_status = 'paid' and b.amount_cents > 0 and (b.created_at at time zone ${tz})::date = d::date
     group by 1 order by 1`)
       : [];
   const spendByDay = new Map(daySpend.map((r) => [r.day, r.spend]));
-  const series: DayPoint[] = seriesRows.map((r) => {
-    const within = addDays(r.day, byWeek ? 7 : 1) > start;
-    if (!adSpendThrough || r.day > adSpendThrough) return { day: r.day, inRange: within, seats: r.seats, spendCents: null };
-    let spend = 0;
-    for (let i = 0; i < (byWeek ? 7 : 1); i++) spend += spendByDay.get(addDays(r.day, i)) ?? 0;
-    return { day: r.day, inRange: within, seats: r.seats, spendCents: spend };
-  });
+  const series: DayPoint[] = seriesRows.map((r) => ({
+    day: r.day,
+    inRange: r.day >= start && r.day < end,
+    seats: r.seats,
+    spendCents: !adSpendThrough || r.day > adSpendThrough ? null : (spendByDay.get(r.day) ?? 0),
+  }));
   const rangeSpend = spendKnown ? (cur.spend ?? 0) : null;
 
   // ---- the Sundays still to come, and the ones held in the range

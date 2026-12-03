@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BUCKETS, FIRST_MONTH, monthsIn, shiftMonth } from "@/lib/admin/board-data";
 import type { BoardData, Bucket, Kpi, Range, Share } from "@/lib/admin/board-data";
 import type { FeedbackOverview } from "@/lib/admin/feedback-overview";
+import { BookedAdsChart } from "./BookedAdsChart";
 import { CsvButton } from "./CsvButton";
 import { FeedbackTab } from "./FeedbackTab";
 import { SnapshotButton } from "./SnapshotButton";
@@ -726,12 +727,6 @@ function GuestsTab({ data, when }: { data: BoardData; when: string }) {
 
 function MarketingTab({ data, cmp, when, waitlistHref }: { data: BoardData; cmp: string; when: string; waitlistHref: string }) {
   const k = data.kpis;
-  const points = data.series.points;
-  const week = data.series.bucket === "week";
-  const name = (d: string) => (week ? `Week van ${dayShort(d)}` : dayShort(d));
-  const maxSeats = maxOf(points.map((d) => d.seats));
-  const maxSpend = maxOf(points.map((d) => d.spendCents ?? 0));
-  const labelStep = Math.max(1, Math.ceil(points.length / 8));
   return (
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -763,46 +758,11 @@ function MarketingTab({ data, cmp, when, waitlistHref }: { data: BoardData; cmp:
         </Stat>
       </div>
 
-      <Panel
-        title={week ? "Geboekt en advertenties, per week" : "Geboekt en advertenties, per dag"}
-        aside={data.adSpendStale && data.adSpendThrough ? <span className="font-semibold text-red-700">Advertentiekosten t/m {dayShort(data.adSpendThrough)}</span> : null}
-        csv={{ filename: `geboekt-advertenties-per-${week ? "week" : "dag"}`, rows: [["Dag", "Plekken", "Advertenties (€)"], ...points.map((d) => [d.day, d.seats, d.spendCents === null ? null : d.spendCents / 100])] }}
-      >
-        {points.length === 0 ? (
-          <p className="text-sm text-wine/60">–</p>
-        ) : (
-          <>
-            <p className="text-xs text-wine/55">Plekken geboekt</p>
-            <div className="mt-1 flex h-24 items-end gap-px">
-              {points.map((d) => (
-                <div key={d.day} className={`flex h-full flex-1 flex-col justify-end ${d.inRange ? "" : "opacity-35"}`} title={`${name(d.day)}: ${d.seats} plekken`}>
-                  <div className="rounded-t-sm bg-burgundy" style={{ height: `${(d.seats / maxSeats) * 100}%`, minHeight: d.seats > 0 ? 2 : 0 }} />
-                </div>
-              ))}
-            </div>
-            <p className="mt-3 text-xs text-wine/55">Advertenties</p>
-            <div className="mt-1 flex h-16 items-end gap-px">
-              {points.map((d) => (
-                <div
-                  key={d.day}
-                  className={`flex h-full flex-1 flex-col justify-end ${d.spendCents === null ? "bg-wine/5" : ""} ${d.inRange ? "" : "opacity-35"}`}
-                  title={`${name(d.day)}: ${d.spendCents === null ? "niet ingelezen" : euro(d.spendCents, 2)}`}
-                >
-                  <div
-                    className="rounded-t-sm bg-amber-500"
-                    style={{ height: `${((d.spendCents ?? 0) / maxSpend) * 100}%`, minHeight: (d.spendCents ?? 0) > 0 ? 2 : 0 }}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="mt-2 flex justify-between text-[11px] text-wine/50">
-              {points.filter((_, i) => i % labelStep === 0).map((d) => (
-                <span key={d.day}>{dayShort(d.day)}</span>
-              ))}
-            </div>
-          </>
-        )}
-      </Panel>
+      <BookedAdsChart
+        days={data.series.points}
+        initial={data.series.bucket}
+        stale={data.adSpendStale && data.adSpendThrough ? `Advertentiekosten t/m ${dayShort(data.adSpendThrough)}` : null}
+      />
 
       <Panel
         title="Per kanaal"

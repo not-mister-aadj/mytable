@@ -8,6 +8,8 @@ import { BookedAdsChart } from "./BookedAdsChart";
 import { ChannelTable } from "./ChannelTable";
 import { CsvButton } from "./CsvButton";
 import { FeedbackTab } from "./FeedbackTab";
+import { GrowthChart } from "./GrowthChart";
+import type { Growth } from "@/lib/admin/growth-types";
 import { SnapshotButton } from "./SnapshotButton";
 
 /** Cijfers: one period picker on top, used by every tab. Charts show all
@@ -716,12 +718,13 @@ function WinBackRows({ rows }: { rows: BoardData["retention"]["winBack"] }) {
   );
 }
 
-function GuestsTab({ data, when }: { data: BoardData; when: string }) {
+function GuestsTab({ data, when, growth }: { data: BoardData; when: string; growth: Growth | null }) {
   const k = data.kpis;
   const r = data.retention;
   const newest = [...data.cohorts].reverse();
   return (
     <div className="space-y-10">
+      {growth ? <GrowthChart growth={growth} /> : null}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <GuestsChart data={data} />
         <div className="grid gap-3">
@@ -1104,6 +1107,7 @@ export function BoardView({
   hrefs,
   eventHref,
   waitlistHref,
+  growth = null,
 }: {
   tab: Tab;
   range: Range;
@@ -1116,6 +1120,8 @@ export function BoardView({
   hrefs: BoardHrefs;
   eventHref: (id: string) => string;
   waitlistHref: string;
+  /** All-time growth, for the Gasten tab. */
+  growth?: Growth | null;
 }) {
   const presets: { label: string; r: Range }[] = [
     { label: "Deze maand", r: { from: now, to: now } },
@@ -1218,7 +1224,7 @@ export function BoardView({
       ) : tab === "verkoop" ? (
         <SalesTab data={data} />
       ) : tab === "gasten" ? (
-        <GuestsTab data={data} when={when} />
+        <GuestsTab data={data} when={when} growth={growth} />
       ) : tab === "marketing" ? (
         <MarketingTab data={data} cmp={cmp} when={when} waitlistHref={waitlistHref} />
       ) : tab === "zondagen" ? (

@@ -17,10 +17,10 @@ const styles: Record<EventListStatus, string> = {
 };
 
 const labels: Record<EventListStatus, string> = {
-  published: "Published",
-  draft: "Draft",
-  soldOut: "Sold out",
-  cancelled: "Cancelled",
+  published: "Online",
+  draft: "Concept",
+  soldOut: "Vol",
+  cancelled: "Geannuleerd",
 };
 
 export function StatusPill({ status }: { status: EventListStatus }) {

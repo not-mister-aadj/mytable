@@ -90,10 +90,10 @@ function daysBetween(fromIso: string, toIso: string): number {
 }
 
 /** readOnly: leave admin_todos alone (a preview against live data). */
-export async function getTodayData(eventHref: (id: string, tab?: string) => string, now = new Date(), opts: { readOnly?: boolean } = {}): Promise<TodayData> {
+/** The coming published Sundays with seats, pace and their checklist; `limit` null for all of them. */
+export async function loadUpcomingSundays(limit: number | null, now = new Date()): Promise<UpcomingSunday[]> {
   const db = getDb();
   const today = amsterdamDay(now);
-
   const sundayRows = await db.execute<{
     id: string;
     city: string;
@@ -140,7 +140,7 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
       and e.starts_at > now() - interval '6 hours'
     group by e.id
     order by e.starts_at
-    limit 12
+    ${limit ? `limit ${Math.floor(limit)}` : ""}
   `));
 
   const sundays: UpcomingSunday[] = sundayRows.map((r) => ({
@@ -164,6 +164,15 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     confirmed: r.confirmed,
     recentSeats: r.recent_seats,
   }));
+
+  return sundays;
+}
+
+export async function getTodayData(eventHref: (id: string, tab?: string) => string, now = new Date(), opts: { readOnly?: boolean } = {}): Promise<TodayData> {
+  const db = getDb();
+  const today = amsterdamDay(now);
+
+  const sundays = await loadUpcomingSundays(12, now);
 
   // Where this Sunday's guests sat before: only Sundays they really came to
   // (no late cancel, no no-show), at their group's bar, else the Sunday's first.

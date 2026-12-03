@@ -2,6 +2,7 @@ import Link from "next/link";
 import { adminPath } from "@/lib/admin-url";
 import { GuestAvatar } from "@/components/admin/GuestAvatar";
 import { sundayNumberLabel } from "@/lib/admin/sunday-number-label";
+import { SPEND_LABELS } from "@/lib/feedback-reasons";
 import { avgStars, nps, type FeedbackListRow, type FeedbackOverview, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
 
 /** Cijfers, tab Feedback: how we score after a Sunday in the chosen range:
@@ -241,6 +242,12 @@ function AnswerCard({ r }: { r: FeedbackListRow }) {
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-wine/80">
           <Mood mood={r.mood} />
           {r.venueRating ? <Stars n={r.venueRating} /> : r.venueMood ? <Mood mood={r.venueMood} venue /> : null}
+          {r.spend ? (
+            <span>
+              <span className="text-wine/50">Besteed </span>
+              {SPEND_LABELS[r.spend]}
+            </span>
+          ) : null}
           {r.wants.length ? (
             <span>
               <span className="text-wine/50">Wil terugzien </span>

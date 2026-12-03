@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import { BUCKETS, FIRST_MONTH, monthsIn, shiftMonth } from "@/lib/admin/board-data";
 import type { BoardData, Bucket, Kpi, Range, Share } from "@/lib/admin/board-data";
 import type { FeedbackOverview } from "@/lib/admin/feedback-overview";
@@ -97,13 +98,37 @@ const th = "px-4 py-2.5 font-medium";
 const headRow = "border-b border-border-subtle text-xs uppercase tracking-[0.06em] text-wine/50";
 const td = "px-4 py-2.5 text-right tabular-nums";
 
-function Stat({ label, value, tone, children }: { label: string; value: string; tone?: "bad"; children?: React.ReactNode }) {
+function Stat({ label, value, tone, spark, children }: { label: string; value: string; tone?: "bad"; spark?: SparkPoint[]; children?: React.ReactNode }) {
   return (
     <div className={`${card} flex min-w-0 flex-col gap-1 p-4`}>
       <p className="text-xs font-medium text-wine/55">{label}</p>
-      <p className={`font-serif text-3xl leading-tight tabular-nums ${tone === "bad" ? "text-red-700" : "text-burgundy"}`}>{value}</p>
+      <div className="flex items-end justify-between gap-2">
+        <p className={`font-serif text-3xl leading-tight tabular-nums ${tone === "bad" ? "text-red-700" : "text-burgundy"}`}>{value}</p>
+        {spark ? <Spark points={spark} /> : null}
+      </div>
       {children}
     </div>
+  );
+}
+
+type SparkPoint = { key: string; value: number; inRange: boolean; title: string };
+
+/** A small bar per month (or week): the chosen period dark, the rest faint. */
+function Spark({ points }: { points: SparkPoint[] }) {
+  const shown = points.slice(-12);
+  const max = Math.max(1, ...shown.map((p) => p.value));
+  if (shown.length < 2) return null;
+  return (
+    <span className="mb-1.5 flex h-6 w-16 shrink-0 items-end gap-[2px]" aria-hidden>
+      {shown.map((p) => (
+        <span
+          key={p.key}
+          title={p.title}
+          className={`flex-1 rounded-t-[2px] ${p.inRange ? "bg-burgundy" : "bg-burgundy/25"}`}
+          style={{ height: `${(p.value / max) * 100}%`, minHeight: p.value > 0 ? 2 : 1 }}
+        />
+      ))}
+    </span>
   );
 }
 
@@ -223,7 +248,7 @@ function Bars({ bars, max, height = "h-44" }: { bars: Bar[]; max: number; height
   return (
     <>
       <div className={`flex ${height} items-end ${dense ? "gap-0.5" : "gap-1.5"}`}>
-        {bars.map((b) => {
+        {bars.map((b, i) => {
           const total = b.segments.reduce((s, x) => s + x.value, 0);
           const shown = b.segments.filter((s) => s.value > 0);
           return (
@@ -231,7 +256,9 @@ function Bars({ bars, max, height = "h-44" }: { bars: Bar[]; max: number; height
               {b.target != null ? (
                 <div className="absolute inset-x-0 border-t-2 border-dashed border-wine/40" style={{ bottom: `${(b.target / max) * 88}%` }} />
               ) : null}
-              {b.top && !dense ? <span className="mb-1 text-center text-[11px] tabular-nums text-wine/70">{b.top}</span> : null}
+              {b.top && (!dense || i % step === 0) ? (
+                <span className="mb-1 whitespace-nowrap text-center text-[11px] font-medium tabular-nums text-wine/80">{b.top}</span>
+              ) : null}
               <div className="flex flex-col justify-end gap-px" style={{ height: `${(total / max) * 88}%`, minHeight: total > 0 ? 2 : 0 }}>
                 {shown.map((s, i) => (
                   <div key={i} className={`${i === 0 ? "rounded-t" : ""} ${s.className}`} style={{ height: `${(s.value / total) * 100}%`, minHeight: 2 }} />
@@ -261,7 +288,11 @@ function RevenueChart({ data }: { data: BoardData }) {
   return (
     <Panel
       title="Omzet"
-      aside="op datum van de zondag"
+      aside={
+        <>
+          op datum van de zondag · <span className="font-semibold text-wine">{euro(data.points.filter((p) => p.inRange).reduce((n, p) => n + p.revenueCents, 0))}</span>
+        </>
+      }
       csv={{
         filename: `omzet-per-${b}`,
         rows: [["Periode", "Tickets (€)", "Leden (€)", "Totaal (€)", "Doel (€)", "Plekken"], ...data.points.map((p) => [p.key, p.ticketCents / 100, p.membershipCents / 100, p.revenueCents / 100, p.targetCents === null ? null : p.targetCents / 100, p.seats])],
@@ -278,7 +309,7 @@ function RevenueChart({ data }: { data: BoardData }) {
           ],
           target: p.targetCents,
           label: keyLabel(p.key, b),
-          sub: p.revenueCents > 0 ? euro(p.revenueCents) : "",
+          top: p.revenueCents > 0 ? euro(p.revenueCents) : "",
           title: `${keyTitle(p.key, b)}: ${euro(p.revenueCents)} (tickets ${euro(p.ticketCents)}, leden ${euro(p.membershipCents)}), ${p.seats} plekken${p.targetCents !== null ? `, doel ${euro(p.targetCents)}` : ""}`,
         }))}
       />
@@ -299,7 +330,11 @@ function GuestsChart({ data }: { data: BoardData }) {
   return (
     <Panel
       title="Gasten aan tafel"
-      aside="nieuw of eerder geweest"
+      aside={
+        <>
+          nieuw of eerder geweest · <span className="font-semibold text-wine">{data.points.filter((p) => p.inRange).reduce((n, p) => n + p.newGuests + p.returningGuests, 0)} gasten</span>
+        </>
+      }
       csv={{
         filename: `gasten-per-${b}`,
         rows: [["Periode", "Nieuw", "Terug", "Totaal"], ...data.points.map((p) => [p.key, p.newGuests, p.returningGuests, p.newGuests + p.returningGuests])],
@@ -339,7 +374,11 @@ function SalesChart({ data }: { data: BoardData }) {
   return (
     <Panel
       title="Tickets verkocht"
-      aside="op aankoopdatum"
+      aside={
+        <>
+          op aankoopdatum · <span className="font-semibold text-wine">{data.sales.filter((s) => s.inRange).reduce((n, s) => n + s.seats, 0)} plekken</span>
+        </>
+      }
       csv={{ filename: `verkocht-per-${b}`, rows: [["Periode", "Plekken", "Omzet (€)"], ...data.sales.map((s) => [s.key, s.seats, s.revenueCents / 100])] }}
     >
       <Bars
@@ -431,13 +470,21 @@ function FunnelPanel({ data }: { data: BoardData }) {
         <ol className="space-y-3">
           {data.funnel.posthog.map((step, i, all) => {
             const prevCount = i > 0 ? all[i - 1]!.count : null;
+            const kept = prevCount ? step.count / prevCount : null;
             return (
               <li key={step.label}>
+                {kept !== null ? (
+                  <p className="-mt-1 mb-1.5 flex items-center gap-2 pl-1 text-[11px] tabular-nums text-wine/50">
+                    <span aria-hidden>↓</span>
+                    <span>{Math.round(kept * 100)}% door</span>
+                    <span className={kept < 0.25 ? "font-semibold text-red-700" : "text-wine/45"}>−{Math.round((1 - kept) * 100)}% valt af</span>
+                  </p>
+                ) : null}
                 <div className="flex items-baseline justify-between gap-3 text-sm">
                   <span className="text-wine">{step.label}</span>
                   <span className="tabular-nums text-wine">
                     {step.count.toLocaleString("nl-NL")}
-                    {prevCount ? <span className="ml-2 text-xs text-wine/45">{Math.round((step.count / prevCount) * 100)}%</span> : null}
+                    {top > 0 && i > 0 ? <span className="ml-2 text-xs text-wine/45">{((step.count / top) * 100).toLocaleString("nl-NL", { maximumFractionDigits: 1 })}% van bezoekers</span> : null}
                   </span>
                 </div>
                 <div className="mt-1 h-2 overflow-hidden rounded-full bg-wine/10">
@@ -465,6 +512,18 @@ function EmptyRow({ cols }: { cols: number }) {
         –
       </td>
     </tr>
+  );
+}
+
+/** A short bar with its number next to it, for a table cell. */
+function MiniBar({ share, text, tone }: { share: number | null; text?: string; tone?: "good" }) {
+  return (
+    <span className="inline-flex items-center justify-end gap-2">
+      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-wine/10">
+        <span className={`block h-full rounded-full ${tone === "good" ? "bg-emerald-600" : "bg-burgundy/70"}`} style={{ width: `${Math.min(100, Math.round((share ?? 0) * 100))}%` }} />
+      </span>
+      <span className="w-12 text-right">{text ?? pct(share)}</span>
+    </span>
   );
 }
 
@@ -515,10 +574,14 @@ function CityTable({ data }: { data: BoardData }) {
                     {c.seats}
                     <span className="text-wine/45">/{c.capacity}</span>
                   </td>
-                  <td className={td}>{pct(c.capacity > 0 ? c.seats / c.capacity : null)}</td>
+                  <td className={td}>
+                    <MiniBar share={c.capacity > 0 ? c.seats / c.capacity : null} tone={c.capacity > 0 && c.seats / c.capacity >= 0.9 ? "good" : undefined} />
+                  </td>
                   <td className={td}>{c.newFaces}</td>
                   <td className={td}>{c.returning}</td>
-                  <td className={td}>{euro(c.revenueCents)}</td>
+                  <td className={td}>
+                    <MiniBar share={total.revenueCents > 0 ? c.revenueCents / total.revenueCents : null} text={euro(c.revenueCents)} />
+                  </td>
                   <td className={`${td} text-wine/70`}>{c.waitlist}</td>
                 </tr>
               ))
@@ -551,24 +614,32 @@ function OverviewTab({ data, cmp, when }: { data: BoardData; cmp: string; when: 
   const k = data.kpis;
   const guestsNow = k.guests.value ?? 0;
   const returningNow = k.returning;
+  // Only what already happened: a future bar of "al verkocht" would look like a drop.
+  const past = data.points.filter((p) => !p.future);
+  const spark = (value: (p: (typeof past)[number]) => number, unit: string, money = false): SparkPoint[] =>
+    past.map((p) => ({ key: p.key, value: value(p), inRange: p.inRange, title: `${keyTitle(p.key, data.bucket)}: ${money ? euro(value(p)) : `${value(p)} ${unit}`}` }));
   return (
     <div className="space-y-6">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Stat label={`Plekken ${when}`} value={String(k.seats.value ?? 0)}>
+        <Stat label={`Plekken ${when}`} value={String(k.seats.value ?? 0)} spark={spark((p) => p.seats, "plekken")}>
           {k.projectedSeats !== null ? <p className="text-xs text-wine/70">Verwacht {k.projectedSeats}</p> : null}
           <Delta kpi={k.seats} good="up" format="count" label={cmp} />
         </Stat>
-        <Stat label="Nieuwe gezichten" value={String(k.newFaces.value ?? 0)}>
+        <Stat label="Nieuwe gezichten" value={String(k.newFaces.value ?? 0)} spark={spark((p) => p.newGuests, "nieuw")}>
           <p className="text-xs text-wine/70">Voor het eerst bij MyTable</p>
           <Delta kpi={k.newFaces} good="up" format="count" label={cmp} />
         </Stat>
-        <Stat label="Terugkerend" value={pct(k.returningShare.value)}>
+        <Stat
+          label="Terugkerend"
+          value={pct(k.returningShare.value)}
+          spark={spark((p) => (p.newGuests + p.returningGuests > 0 ? Math.round((p.returningGuests / (p.newGuests + p.returningGuests)) * 100) : 0), "% terug")}
+        >
           <p className="text-xs text-wine/70">
             {returningNow} van {guestsNow} gasten
           </p>
           <Delta kpi={k.returningShare} good="up" format="pct" label={cmp} />
         </Stat>
-        <Stat label={`Omzet ${when}`} value={euro(k.revenueCents.value)}>
+        <Stat label={`Omzet ${when}`} value={euro(k.revenueCents.value)} spark={spark((p) => p.revenueCents, "", true)}>
           <p className="text-xs text-wine/70">
             Tickets {euro(k.ticketRevenueCents.value)} · Leden {euro(k.membershipRevenueCents.value)}
           </p>
@@ -607,6 +678,40 @@ function SalesTab({ data }: { data: BoardData }) {
         <FunnelPanel data={data} />
       </div>
     </div>
+  );
+}
+
+/** A cohort cell: the more come back, the darker. Still running: dashed and lighter. */
+function HeatCell({ rate, running }: { rate: number; running?: boolean }) {
+  // 50% back is as dark as it gets; most months sit well below that.
+  const strength = Math.min(1, rate / 0.5);
+  return (
+    <span
+      className={`flex items-center justify-end rounded-md px-2.5 py-1.5 ${strength > 0.55 ? "text-cream" : "text-wine"} ${running ? "border border-dashed border-burgundy/40" : ""}`}
+      style={{ backgroundColor: `rgb(90 15 27 / ${(running ? 0.08 : 0.06) + strength * (running ? 0.4 : 0.85)})` }}
+      title={running ? "Loopt nog: nog niet iedereen is zo lang geleden geweest" : undefined}
+    >
+      {Math.round(rate * 100)}%{running ? <span className="ml-1 text-[10px] opacity-60">loopt</span> : null}
+    </span>
+  );
+}
+
+const WIN_BACK_SHOWN = 8;
+
+function WinBackRows({ rows }: { rows: BoardData["retention"]["winBack"] }) {
+  return (
+    <ul className="divide-y divide-border-subtle border-t border-border-subtle text-sm">
+      {rows.map((g) => (
+        <li key={g.email} className="grid grid-cols-[minmax(0,1fr)_7rem_8rem_8rem] items-center gap-3 px-4 py-2">
+          <span className="min-w-0 truncate text-wine">
+            {g.name || "–"} <span className="text-wine/45">{g.email}</span>
+          </span>
+          <span className="text-wine/80">{g.city}</span>
+          <span className="tabular-nums text-wine/60">was {dateShort(g.lastAt)}</span>
+          <span className="tabular-nums text-burgundy">open {dateShort(g.nextAt)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -662,12 +767,13 @@ function GuestsTab({ data, when }: { data: BoardData; when: string }) {
                         [c.back60, 60],
                         [c.back90, 90],
                       ] as const).map(([n, days]) => (
-                        <td key={days} className={td}>
-                          {Math.round((n / Math.max(1, c.guests)) * 100)}%
-                          {c.matured < days ? <span className="text-wine/35"> · loopt</span> : null}
+                        <td key={days} className="px-1.5 py-1.5 text-right tabular-nums">
+                          <HeatCell rate={n / Math.max(1, c.guests)} running={c.matured < days} />
                         </td>
                       ))}
-                      <td className={td}>{Math.round((c.backEver / Math.max(1, c.guests)) * 100)}%</td>
+                      <td className="px-1.5 py-1.5 pr-4 text-right tabular-nums">
+                        <HeatCell rate={c.backEver / Math.max(1, c.guests)} />
+                      </td>
                     </tr>
                   ))
                 )}
@@ -677,33 +783,23 @@ function GuestsTab({ data, when }: { data: BoardData; when: string }) {
         </Panel>
 
         {r.winBack.length > 0 ? (
-          <details className={`${card} no-print`}>
-            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-wine">Nog niet terug · {r.winBackTotal}</summary>
-            <div className="overflow-x-auto border-t border-border-subtle">
-              <table className="w-full min-w-[560px] text-left text-sm">
-                <thead>
-                  <tr className={headRow}>
-                    <th className={th}>Gast</th>
-                    <th className={th}>Stad</th>
-                    <th className={th}>Was er op</th>
-                    <th className={th}>Open zondag</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle">
-                  {r.winBack.map((g) => (
-                    <tr key={g.email}>
-                      <td className="px-4 py-2 text-wine">
-                        {g.name || "–"} <span className="text-wine/45">{g.email}</span>
-                      </td>
-                      <td className="px-4 py-2">{g.city}</td>
-                      <td className="px-4 py-2 tabular-nums text-wine/75">{dateShort(g.lastAt)}</td>
-                      <td className="px-4 py-2 tabular-nums text-wine/75">{dateShort(g.nextAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
+          <Panel
+            title={`Nog niet terug · ${r.winBackTotal}`}
+            aside="er is een zondag met plek in hun stad"
+            className="no-print p-0 [&>div:first-child]:px-4 [&>div:first-child]:pt-4"
+            csv={{ filename: "nog-niet-terug", rows: [["Naam", "E-mail", "Stad", "Was er op", "Open zondag"], ...r.winBack.map((g) => [g.name, g.email, g.city, g.lastAt.slice(0, 10), g.nextAt.slice(0, 10)])] }}
+          >
+            <WinBackRows rows={r.winBack.slice(0, WIN_BACK_SHOWN)} />
+            {r.winBack.length > WIN_BACK_SHOWN ? (
+              <details className="group border-t border-border-subtle">
+                <summary className="cursor-pointer list-none px-4 py-2.5 text-sm text-burgundy hover:underline [&::-webkit-details-marker]:hidden">
+                  <span className="group-open:hidden">Toon nog {r.winBack.length - WIN_BACK_SHOWN}</span>
+                  <span className="hidden group-open:inline">Minder</span>
+                </summary>
+                <WinBackRows rows={r.winBack.slice(WIN_BACK_SHOWN)} />
+              </details>
+            ) : null}
+          </Panel>
         ) : null}
       </Section>
 
@@ -829,9 +925,9 @@ function SundaysTab({ data, cmp, eventHref }: { data: BoardData; cmp: string; ev
         </Stat>
       </div>
 
-      <Section title="Komende zondagen">
+      <Section title="Komende zondagen" aside={<PaceLegend />}>
         <div className={`${card} overflow-x-auto`}>
-          <table className="w-full min-w-[620px] text-left text-sm">
+          <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
               <tr className={headRow}>
                 <th className={th}>Zondag</th>
@@ -840,30 +936,50 @@ function SundaysTab({ data, cmp, eventHref }: { data: BoardData; cmp: string; ev
                 <th className={`${th} text-right`}>Open</th>
                 <th className={`${th} text-right`}>Dagen</th>
                 <th className={`${th} text-right`}>Nodig per dag</th>
+                <th className={`${th} text-right`}>Tempo</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-subtle">
+            <tbody>
               {data.upcoming.length === 0 ? (
-                <EmptyRow cols={6} />
+                <EmptyRow cols={7} />
               ) : (
-                data.upcoming.map((u) => {
+                data.upcoming.map((u, i) => {
                   const open = Math.max(0, u.capacity - u.sold);
-                  const urgent = u.daysLeft <= 14 && (u.capacity > 0 ? u.sold / u.capacity : 0) < 0.5;
+                  const needed = open / Math.max(1, u.daysLeft);
+                  const pace = u.recent / 14;
+                  const risk = paceRisk(open, u.capacity, needed, pace, u.daysLeft);
+                  const month = u.date.slice(0, 7);
+                  const newMonth = i === 0 || data.upcoming[i - 1]!.date.slice(0, 7) !== month;
                   return (
-                    <tr key={u.id}>
-                      <td className="px-4 py-2.5">
-                        <Link href={eventHref(u.id)} className="text-burgundy hover:underline">
-                          {dateShort(u.date)}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-2.5 font-medium text-wine">{u.city}</td>
-                      <td className="px-4 py-2.5">
-                        <FillBar sold={u.sold} capacity={u.capacity} urgent={urgent} />
-                      </td>
-                      <td className={td}>{open}</td>
-                      <td className={td}>{u.daysLeft}</td>
-                      <td className={td}>{open === 0 ? "vol" : (open / Math.max(1, u.daysLeft)).toFixed(1).replace(".", ",")}</td>
-                    </tr>
+                    <Fragment key={u.id}>
+                      {newMonth ? (
+                        <tr className="bg-wine/[0.03]">
+                          <td colSpan={7} className="px-4 py-1.5 text-xs font-medium capitalize text-wine/55">
+                            {monthName(month)}
+                          </td>
+                        </tr>
+                      ) : null}
+                      <tr className="border-t border-border-subtle">
+                        <td className="px-4 py-2.5">
+                          <Link href={eventHref(u.id)} className="text-burgundy hover:underline">
+                            {dateShort(u.date)}
+                          </Link>
+                        </td>
+                        <td className="px-4 py-2.5 font-medium text-wine">{u.city}</td>
+                        <td className="px-4 py-2.5">
+                          <FillBar sold={u.sold} capacity={u.capacity} urgent={risk === "behind"} />
+                        </td>
+                        <td className={td}>{open}</td>
+                        <td className={td}>{u.daysLeft}</td>
+                        <td className={td}>{open === 0 ? "vol" : decimal(needed)}</td>
+                        <td className={td}>
+                          <span className="inline-flex items-center justify-end gap-1.5" title={`${u.recent} plekken in de laatste 14 dagen`}>
+                            <span className={`h-2 w-2 rounded-full ${PACE[risk].dot}`} />
+                            <span className={PACE[risk].text}>{open === 0 ? PACE[risk].label : `${decimal(pace)}/dag`}</span>
+                          </span>
+                        </td>
+                      </tr>
+                    </Fragment>
                   );
                 })
               )}
@@ -875,39 +991,67 @@ function SundaysTab({ data, cmp, eventHref }: { data: BoardData; cmp: string; ev
       <Section title={`Geweest · ${rangeTitle(data.range)}`}>
         <Panel
           title={`${data.held.length} zondagen`}
+          aside={
+            data.held.length ? (
+              <>
+                <span className="font-semibold text-wine">{euro(data.held.reduce((n, h) => n + h.revenueCents, 0))}</span> omzet
+              </>
+            ) : null
+          }
           className="p-0 [&>div:first-child]:px-4 [&>div:first-child]:pt-4"
-          csv={{ filename: "zondagen-geweest", rows: [["Datum", "Stad", "Bar", "Verkocht", "Capaciteit", "Niet gekomen"], ...data.held.map((h) => [h.date.slice(0, 10), h.city, h.venue, h.sold, h.capacity, h.noShows])] }}
+          csv={{
+            filename: "zondagen-geweest",
+            rows: [
+              ["Datum", "Stad", "Bar", "Verkocht", "Capaciteit", "Omzet (€)", "NPS", "Bar (sterren)", "Besteed gem. (€)", "Niet gekomen"],
+              ...data.held.map((h) => [h.date.slice(0, 10), h.city, h.venue, h.sold, h.capacity, h.revenueCents / 100, heldNps(h), h.stars === null ? null : Math.round(h.stars * 10) / 10, h.spendAvg === null ? null : Math.round(h.spendAvg), h.noShows]),
+            ],
+          }}
         >
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-left text-sm">
+            <table className="w-full min-w-[860px] text-left text-sm">
               <thead>
                 <tr className={headRow}>
                   <th className={th}>Zondag</th>
                   <th className={th}>Stad</th>
                   <th className={th}>Bar</th>
-                  <th className={`${th} w-1/3`}>Vol</th>
+                  <th className={`${th} w-[22%]`}>Vol</th>
+                  <th className={`${th} text-right`}>Omzet</th>
+                  <th className={`${th} text-right`}>NPS</th>
+                  <th className={`${th} text-right`}>Bar</th>
+                  <th className={`${th} text-right`}>Besteed</th>
                   <th className={`${th} text-right`}>Niet gekomen</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle">
                 {data.held.length === 0 ? (
-                  <EmptyRow cols={5} />
+                  <EmptyRow cols={9} />
                 ) : (
-                  data.held.map((h) => (
-                    <tr key={h.id}>
-                      <td className="px-4 py-2.5">
-                        <Link href={eventHref(h.id)} className="text-burgundy hover:underline">
-                          {dateShort(h.date)}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-2.5 font-medium text-wine">{h.city}</td>
-                      <td className="px-4 py-2.5 text-wine/75">{h.venue ?? "–"}</td>
-                      <td className="px-4 py-2.5">
-                        <FillBar sold={h.sold} capacity={h.capacity} />
-                      </td>
-                      <td className={`${td} ${h.noShows > 0 ? "font-semibold text-amber-800" : "text-wine/40"}`}>{h.noShows}</td>
-                    </tr>
-                  ))
+                  data.held.map((h) => {
+                    const nps = heldNps(h);
+                    return (
+                      <tr key={h.id}>
+                        <td className="px-4 py-2.5">
+                          <Link href={eventHref(h.id)} className="text-burgundy hover:underline">
+                            {dateShort(h.date)}
+                          </Link>
+                        </td>
+                        <td className="px-4 py-2.5 font-medium text-wine">{h.city}</td>
+                        <td className="max-w-[12rem] truncate px-4 py-2.5 text-wine/75" title={h.venue ?? undefined}>
+                          {h.venue ?? "–"}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <FillBar sold={h.sold} capacity={h.capacity} />
+                        </td>
+                        <td className={td}>{euro(h.revenueCents)}</td>
+                        <td className={`${td} ${toneClass(npsTone(nps))}`} title={h.answered ? `${h.answered} antwoorden` : undefined}>
+                          {nps === null ? "–" : nps > 0 ? `+${nps}` : nps}
+                        </td>
+                        <td className={`${td} ${toneClass(starsTone(h.stars))}`}>{h.stars === null ? "–" : `${decimal(h.stars)} ★`}</td>
+                        <td className={`${td} text-wine/80`}>{h.spendAvg === null ? "–" : `~${euro(Math.round(h.spendAvg) * 100)}`}</td>
+                        <td className={`${td} ${h.noShows > 0 ? "font-semibold text-amber-800" : "text-wine/40"}`}>{h.noShows}</td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -917,6 +1061,44 @@ function SundaysTab({ data, cmp, eventHref }: { data: BoardData; cmp: string; ev
     </div>
   );
 }
+
+type PaceRisk = "full" | "ok" | "tight" | "behind";
+const PACE: Record<PaceRisk, { dot: string; text: string; label: string }> = {
+  full: { dot: "bg-emerald-600", text: "text-emerald-700", label: "vol" },
+  ok: { dot: "bg-emerald-600", text: "text-wine", label: "op koers" },
+  tight: { dot: "bg-amber-500", text: "text-wine", label: "krap" },
+  behind: { dot: "bg-red-700", text: "font-semibold text-red-700", label: "achter" },
+};
+
+/** Selling pace (last 14 days) against what is still needed per day. Red only in the last three weeks (before that a slow week is normal) and not for a table that is nearly full. */
+function paceRisk(open: number, capacity: number, needed: number, pace: number, daysLeft: number): PaceRisk {
+  if (open === 0) return "full";
+  if (pace >= needed) return "ok";
+  // A seat or two open on a nearly full table is no alarm.
+  if (pace >= needed * 0.5 || daysLeft > 21 || open <= 2 || open <= capacity * 0.1) return "tight";
+  return "behind";
+}
+
+function PaceLegend() {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-wine/55">
+      {(["ok", "tight", "behind"] as const).map((r) => (
+        <span key={r} className="flex items-center gap-1.5">
+          <span className={`h-2 w-2 rounded-full ${PACE[r].dot}`} />
+          {PACE[r].label}
+        </span>
+      ))}
+      <span className="text-wine/40">tempo = plekken per dag, laatste 14 dagen</span>
+    </span>
+  );
+}
+
+const decimal = (n: number) => n.toFixed(1).replace(".", ",");
+const heldNps = (h: BoardData["held"][number]) => (h.answered > 0 ? Math.round(((h.promoters - h.detractors) / h.answered) * 100) : null);
+type Tone = "good" | "bad" | null;
+const npsTone = (n: number | null): Tone => (n === null ? null : n >= 30 ? "good" : n < 0 ? "bad" : null);
+const starsTone = (n: number | null): Tone => (n === null ? null : n >= 4.5 ? "good" : n < 4 ? "bad" : null);
+const toneClass = (t: Tone) => (t === "good" ? "font-semibold text-emerald-700" : t === "bad" ? "font-semibold text-red-700" : "");
 
 export type BoardHrefs = {
   tab: (tab: Tab) => string;

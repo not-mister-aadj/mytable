@@ -3,7 +3,7 @@ import { adminPath } from "@/lib/admin-url";
 import { GuestAvatar } from "@/components/admin/GuestAvatar";
 import { sundayNumberLabel } from "@/lib/admin/sunday-number-label";
 import { SPEND_LABELS } from "@/lib/feedback-reasons";
-import { avgStars, nps, type FeedbackListRow, type FeedbackOverview, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
+import { avgSpend, avgStars, nps, type FeedbackListRow, type FeedbackOverview, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
 
 /** Cijfers, tab Feedback: how we score after a Sunday in the chosen range:
  * in total, per city, per bar, and every answer. */
@@ -47,9 +47,10 @@ export function FeedbackTab({ data, stad, cityHref }: { data: FeedbackOverview; 
         ))}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Stat label="Gezelschap NPS" value={npsLabel(nps(t))} />
         <Stat label="Bar" value={starsLabel(avgStars(t))} />
+        <Stat label="Besteed" value={spendLabel(avgSpend(t))} sub={t.spendRated ? `gemiddeld, ${t.spendRated} antwoorden` : undefined} />
         <Stat label="Klik" value={pct(t.picked, t.answered)} sub={`${t.mutual} wederzijds`} />
         <Stat label="Respons" value={pct(t.answered, t.mailed)} sub={`${t.answered} van ${t.mailed}`} />
       </div>
@@ -84,55 +85,82 @@ function Pill({ href, on, children }: { href: string; on: boolean; children: Rea
   );
 }
 
+type Tone = "good" | "bad" | null;
+const toneClass = (t: Tone) => (t === "good" ? "font-semibold text-emerald-700" : t === "bad" ? "font-semibold text-red-700" : "");
+const npsTone = (n: number | null): Tone => (n === null ? null : n >= 30 ? "good" : n < 0 ? "bad" : null);
+const starsTone = (n: number | null): Tone => (n === null ? null : n >= 4.5 ? "good" : n < 4 ? "bad" : null);
+const spendLabel = (n: number | null) => (n === null ? "-" : `~€${Math.round(n)}`);
+
+/** Scores per city or bar. Cancellations, no-shows and reports sit under the guests, so it fits without scrolling. */
 function ScoreTable({ title, first, rows }: { title: string; first: string; rows: (Score & { key: string; label: string; sub?: string })[] }) {
   return (
     <section>
       <h2 className="text-xs font-semibold uppercase tracking-[0.1em] text-wine/45">{title}</h2>
       <div className="mt-3 overflow-x-auto rounded-xl border border-border-subtle bg-beige/60">
-        <table className="w-full min-w-[760px] text-left text-sm">
+        <table className="w-full min-w-[640px] text-left text-sm">
           <thead>
             <tr className="border-b border-border-subtle text-xs uppercase tracking-[0.06em] text-wine/50">
               <th className="px-4 py-2.5">{first}</th>
-              <th className="px-4 py-2.5 text-right">Zondagen</th>
-              <th className="px-4 py-2.5 text-right">Gasten</th>
-              <th className="px-4 py-2.5 text-right">Afgezegd</th>
-              <th className="px-4 py-2.5 text-right">Niet gekomen</th>
-              <th className="px-4 py-2.5 text-right">Respons</th>
-              <th className="px-4 py-2.5 text-right">Gezelschap NPS</th>
-              <th className="px-4 py-2.5 text-right">Bar</th>
-              <th className="px-4 py-2.5 text-right">Klik</th>
+              <th className="px-3 py-2.5 text-right">Gasten</th>
+              <th className="px-3 py-2.5 text-right">Respons</th>
+              <th className="px-3 py-2.5 text-right">NPS</th>
+              <th className="px-3 py-2.5 text-right">Bar</th>
+              <th className="px-3 py-2.5 text-right">Besteed</th>
+              <th className="px-3 py-2.5 text-right">Klik</th>
               <th className="px-4 py-2.5 text-right">Komt terug</th>
-              <th className="px-4 py-2.5 text-right">Meldingen</th>
             </tr>
           </thead>
-          <tbody className="tabular-nums whitespace-nowrap">
+          <tbody className="tabular-nums">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={11} className="px-4 py-4 text-wine/55">
+                <td colSpan={8} className="px-4 py-4 text-wine/55">
                   –
                 </td>
               </tr>
             ) : null}
-            {rows.map((s) => (
-              <tr key={s.key} className="border-b border-border-subtle/50 last:border-0">
-                <td className="px-4 py-2.5 font-medium text-wine">
-                  {s.label}
-                  {s.sub ? <span className="font-normal text-wine/50"> · {s.sub}</span> : null}
-                </td>
-                <td className="px-4 py-2.5 text-right text-wine/70">{s.sundays}</td>
-                <td className="px-4 py-2.5 text-right text-wine/70">{s.guests}</td>
-                <td className={`px-4 py-2.5 text-right ${s.lateCancels > 0 ? "text-wine/80" : "text-wine/40"}`}>{s.lateCancels}</td>
-                <td className={`px-4 py-2.5 text-right ${s.noShows > 0 ? "font-semibold text-amber-800" : "text-wine/40"}`}>{s.noShows}</td>
-                <td className="px-4 py-2.5 text-right">{pct(s.answered, s.mailed)}</td>
-                <td className="px-4 py-2.5 text-right">
-                  {npsLabel(nps(s))}
-                </td>
-                <td className="px-4 py-2.5 text-right">{starsLabel(avgStars(s))}</td>
-                <td className="px-4 py-2.5 text-right">{pct(s.picked, s.answered)}</td>
-                <td className="px-4 py-2.5 text-right">{pct(s.rebooked, s.rebookBase)}</td>
-                <td className={`px-4 py-2.5 text-right ${s.reports > 0 ? "font-semibold text-red-800" : "text-wine/40"}`}>{s.reports}</td>
-              </tr>
-            ))}
+            {rows.map((s) => {
+              const n = nps(s);
+              const stars = avgStars(s);
+              const spend = avgSpend(s);
+              const issues = [
+                s.lateCancels ? `${s.lateCancels} afgezegd` : null,
+                s.noShows ? `${s.noShows} niet gekomen` : null,
+                s.reports ? `${s.reports} ${s.reports === 1 ? "melding" : "meldingen"}` : null,
+              ].filter(Boolean);
+              return (
+                <tr key={s.key} className="border-b border-border-subtle/50 last:border-0">
+                  <td className="px-4 py-2.5">
+                    <span className="font-medium text-wine">{s.label}</span>
+                    {s.sub ? <span className="text-wine/50"> · {s.sub}</span> : null}
+                    <span className="block text-xs text-wine/45">
+                      {s.sundays} {s.sundays === 1 ? "zondag" : "zondagen"}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-right align-top">
+                    <span className="text-wine">{s.guests}</span>
+                    {issues.length ? (
+                      <span className={`block text-xs ${s.reports ? "font-semibold text-red-700" : s.noShows ? "text-amber-800" : "text-wine/50"}`}>{issues.join(" · ")}</span>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-2.5 text-right align-top">
+                    {pct(s.answered, s.mailed)}
+                    <span className="block text-xs text-wine/45">
+                      {s.answered}/{s.mailed}
+                    </span>
+                  </td>
+                  <td className={`px-3 py-2.5 text-right align-top ${toneClass(npsTone(n))}`}>{npsLabel(n)}</td>
+                  <td className={`px-3 py-2.5 text-right align-top whitespace-nowrap ${toneClass(starsTone(stars))}`}>{starsLabel(stars)}</td>
+                  <td className="px-3 py-2.5 text-right align-top" title={s.spendRated ? `${s.spendRated} antwoorden` : undefined}>
+                    {spendLabel(spend)}
+                  </td>
+                  <td className="px-3 py-2.5 text-right align-top">
+                    {pct(s.picked, s.answered)}
+                    {s.mutual ? <span className="block text-xs text-wine/45">{s.mutual} wederzijds</span> : null}
+                  </td>
+                  <td className="px-4 py-2.5 text-right align-top">{pct(s.rebooked, s.rebookBase)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

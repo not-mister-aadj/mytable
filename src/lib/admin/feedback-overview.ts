@@ -37,6 +37,9 @@ export type Score = {
   rebooked: number;
   rebookOpen: number;
   reports: number;
+  /** Answered "Hoeveel heb je uitgegeven?", and the sum of the middles of their ranges, in euros. */
+  spendRated: number;
+  spendSum: number;
 };
 
 export type FeedbackListRow = {
@@ -113,7 +116,7 @@ type VisitRow = {
 };
 
 function emptyScore(): Score {
-  return { sundays: 0, guests: 0, lateCancels: 0, noShows: 0, mailed: 0, answered: 0, promoters: 0, detractors: 0, venueRated: 0, venueStars: 0, picked: 0, mutual: 0, rebookBase: 0, rebooked: 0, rebookOpen: 0, reports: 0 };
+  return { sundays: 0, guests: 0, lateCancels: 0, noShows: 0, mailed: 0, answered: 0, promoters: 0, detractors: 0, venueRated: 0, venueStars: 0, picked: 0, mutual: 0, rebookBase: 0, rebooked: 0, rebookOpen: 0, reports: 0, spendRated: 0, spendSum: 0 };
 }
 
 /** period: days back from now, or a from/until window (until capped at now). */
@@ -188,8 +191,14 @@ export async function loadFeedbackOverview(
         s.venueRated++;
         s.venueStars += r.venue_rating;
       }
-      if ((r.want_ids ?? []).length > 0) s.picked++;
-      if (isMutual(r)) s.mutual++;
+      // Klik is a share of who answered: someone who only got as far as picking would push it past 100%.
+      if (r.mood && (r.want_ids ?? []).length > 0) s.picked++;
+      if (r.mood && isMutual(r)) s.mutual++;
+      const spend = isSpendRange(r.spend_range) ? SPEND_MIDDLE[r.spend_range] : null;
+      if (spend !== null) {
+        s.spendRated++;
+        s.spendSum += spend;
+      }
       s.rebookBase++;
       if (r.rebooked) s.rebooked++;
       if (rebookOpen(r)) s.rebookOpen++;
@@ -251,4 +260,6 @@ export function nps(s: Pick<Score, "answered" | "promoters" | "detractors">): nu
 }
 
 /** Average bar stars, or null without ratings. */
+const SPEND_MIDDLE: Record<SpendRange, number> = { "0-20": 10, "20-40": 30, "40-60": 50, "60-80": 70, "80+": 90 };
+export const avgSpend = (s: Pick<Score, "spendRated" | "spendSum">) => (s.spendRated ? s.spendSum / s.spendRated : null);
 export const avgStars = (s: Pick<Score, "venueRated" | "venueStars">) => (s.venueRated ? s.venueStars / s.venueRated : null);

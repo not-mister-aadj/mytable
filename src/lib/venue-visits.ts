@@ -233,32 +233,6 @@ export async function getVenueVisits(venueId: string): Promise<VenueVisits> {
   return summarize(rows, new Date());
 }
 
-/** Guests and returning buyers per venue, for the venues list. */
-export async function getVenueVisitSummaries(): Promise<
-  Map<string, Pick<VenueVisitTotals, "guests" | "returningBuyers">>
-> {
-  const rows = await loadVenueVisitRows(undefined);
-  const byVenue = new Map<string, VisitRow[]>();
-  for (const row of rows) {
-    const list = byVenue.get(row.venueId) ?? [];
-    list.push(row);
-    byVenue.set(row.venueId, list);
-  }
-  const now = new Date();
-  const result = new Map<
-    string,
-    Pick<VenueVisitTotals, "guests" | "returningBuyers">
-  >();
-  for (const [venueId, list] of byVenue) {
-    const { totals } = summarize(list, now);
-    result.set(venueId, {
-      guests: totals.guests,
-      returningBuyers: totals.returningBuyers,
-    });
-  }
-  return result;
-}
-
 export type CustomerVisit = {
   bookingId: string;
   eventId: string;

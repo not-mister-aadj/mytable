@@ -414,7 +414,7 @@ const nl: QuizCopy = {
     match: ({ around, dutch, alone }) =>
       `Een ${dutch ? "Nederlandstalige " : ""}tafel met mensen van ${around ? `rond de ${around}` : "alle leeftijden"}${alone ? ", waar de meesten alleen komen" : ""}.`,
     areaFollows: "stadsdeel volgt",
-    fit: "mensen die bij jou passen",
+    fit: "passen bij jou",
     fitLow: "Past mogelijk minder goed bij je",
     known: (n) =>
       n === 1 ? "1 persoon met wie je het gezellig had is er ook bij" : `${n} mensen met wie je het gezellig had zijn er ook bij`,
@@ -671,7 +671,7 @@ const en: QuizCopy = {
     match: ({ around, dutch, alone }) =>
       `A ${dutch ? "Dutch-speaking " : ""}table of ${around ? "people around your age" : "all ages"}.${alone ? " Most come on their own." : ""}`,
     areaFollows: "area to follow",
-    fit: "people you'll click with",
+    fit: "like you",
     fitLow: "Might be less your crowd",
     known: (n) =>
       n === 1 ? "1 person you had a good time with is coming too" : `${n} people you had a good time with are coming too`,

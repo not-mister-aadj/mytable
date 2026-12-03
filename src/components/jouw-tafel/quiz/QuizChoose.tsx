@@ -124,17 +124,6 @@ function priceText(cents: number, locale: Locale): string {
   return Number.isInteger(price) ? `€${price}` : `€${price.toFixed(2).replace(".", locale === "en" ? "." : ",")}`;
 }
 
-/** "Zondag 8 november" / "Sunday 8 November". */
-function longDate(iso: string, locale: Locale): string {
-  const text = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "nl-NL", {
-    timeZone: AMSTERDAM,
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date(iso));
-  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
-}
-
 type ChipTone = "wine" | "gold" | "grey" | "solid";
 type Chip = { text: string; tone: ChipTone; /** Nothing urgent to say: rows leave it out. */ quiet?: boolean };
 
@@ -508,7 +497,7 @@ export function QuizChoose({
    * bij jou passen" from six guests around their age, red when it may
    * suit them less, and nothing in between. Never how many booked, and
    * never who. */
-  function fitRow(event: QuizEvent, compact = false) {
+  function fitRow(event: QuizEvent, compact = false, inline = false) {
     if (age === null) return null;
     const around = guestsAroundAge(event.ageBuckets, age);
     const fit = tableFit({ around, seatsLeft: Math.max(0, event.capacity - event.spotsSold) });
@@ -516,6 +505,28 @@ export function QuizChoose({
     // around their age (the seats-left label already carries the scarcity).
     if (fit === "none" || (fit === "good" && around < FIT_SHOWN_FROM)) return null;
     const tone = fit === "good" ? "bg-emerald-500" : "bg-red-500";
+    if (inline) {
+      // Right under date and place: the strongest reason to book this one.
+      return (
+        <span className="mt-1.5 flex items-center gap-2">
+          <span aria-hidden className="relative flex h-2.5 w-2.5 shrink-0">
+            {fit === "good" && !reduceMotion ? (
+              <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-50 ${tone}`} />
+            ) : null}
+            <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${tone}`} />
+          </span>
+          <span className="whitespace-nowrap text-[0.82rem] font-medium leading-snug text-wine">
+            {fit === "low" ? (
+              k.fitLow
+            ) : (
+              <>
+                <span className="font-bold tabular-nums">{around}</span> {k.fit}
+              </>
+            )}
+          </span>
+        </span>
+      );
+    }
     return (
       <span className={`flex items-center gap-2.5 border-t border-wine/[0.07] ${compact ? "px-3.5 py-2.5" : "px-4 py-3"}`}>
         <span aria-hidden className="relative flex h-3 w-3 shrink-0">
@@ -585,6 +596,14 @@ export function QuizChoose({
   }
 
   const cardCopy = CARD_COPY[locale === "en" ? "en" : "nl"];
+  /** "over 3 dagen", "morgen", "vandaag": only within a week. */
+  function soonText(iso: string): string | null {
+    const day = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(d);
+    const days = Math.round((Date.parse(day(new Date(iso))) - Date.parse(day(new Date(now)))) / 86_400_000);
+    if (days < 0 || days > 7) return null;
+    if (locale === "en") return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+    return days === 0 ? "vandaag" : days === 1 ? "morgen" : `over ${days} dagen`;
+  }
   // "Amsterdam Oost", "Amsterdam Oost en West", or no names from three parts.
   const areaNames =
     districts && districts.length > 0 && districts.length <= 2
@@ -607,7 +626,6 @@ export function QuizChoose({
       animate: { opacity: 1, y: 0 },
       transition: { duration: 0.28, delay: reduceMotion ? 0 : 0.06 + index * 0.04, ease: [0.22, 1, 0.36, 1] as const },
     };
-    const when = `${longDate(event.startsAt, locale)} · ${startTime(event.startsAt, locale)}`;
     if (!featured) {
       return (
         <motion.li key={event.id} {...motionProps}>
@@ -625,6 +643,7 @@ export function QuizChoose({
                   <PinIcon className="h-3.5 w-3.5 shrink-0" />
                   {placeText(event)}
                 </span>
+                {fitRow(event, true, true)}
                 {chip.quiet ? null : (
                   <span className={`mt-1.5 inline-block rounded-full px-2.5 py-1 text-[0.75rem] font-semibold leading-none ${CHIP_TONE[chip.tone]}`}>
                     {chip.text}
@@ -635,7 +654,6 @@ export function QuizChoose({
                 {cardCopy.reserveShort}
               </span>
             </button>
-            {fitRow(event, true)}
             {knownBand(event, true)}
           </div>
         </motion.li>
@@ -669,31 +687,32 @@ export function QuizChoose({
                         : cardCopy.otherCity
                       : cardCopy.next}
                 </span>
-                {chip.quiet ? null : (
+                {chip.quiet && !soonText(event.startsAt) ? null : (
                   <span
                     className={`rounded-full px-2.5 py-1 text-[0.72rem] font-semibold leading-none shadow-sm ${
-                      chip.tone === "solid" ? "bg-burgundy text-cream" : "bg-white/95 text-burgundy"
+                      chip.tone === "solid" && !chip.quiet ? "bg-burgundy text-cream" : "bg-white/95 text-burgundy"
                     }`}
                   >
-                    {chip.text}
+                    {[chip.quiet ? null : chip.text, soonText(event.startsAt)].filter(Boolean).join(" · ")}
                   </span>
                 )}
               </span>
             </span>
             {knownBand(event)}
-            <span className="flex items-end justify-between gap-3 px-4 pb-4 pt-3">
-              <span className="min-w-0">
-                <span className="block text-[1.05rem] font-semibold leading-tight text-wine">{when}</span>
-                <span className="mt-1 flex items-center gap-1 text-[0.88rem] text-wine/65">
+            <span className="flex items-center gap-3.5 p-3">
+              <DateBadge iso={event.startsAt} locale={locale} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[1.05rem] font-semibold leading-tight text-wine">{startTime(event.startsAt, locale)}</span>
+                <span className="mt-0.5 flex items-center gap-1 text-[0.88rem] leading-tight text-wine/65">
                   <PinIcon className="h-3.5 w-3.5 shrink-0" />
                   {placeText(event)}
                 </span>
+                {fitRow(event, false, true)}
               </span>
               <span className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-burgundy px-5 text-[0.8rem] font-semibold uppercase tracking-[0.08em] text-cream">
                 {cardCopy.reserveShort}
               </span>
             </span>
-            {fitRow(event)}
           </button>
         </div>
       </motion.li>
@@ -734,13 +753,10 @@ export function QuizChoose({
           >
             <DateBadge iso={event.startsAt} locale={locale} muted={muted} />
             <span className="min-w-0 flex-1">
+              {/* The same lines as a bookable row: the time, then chip and place. */}
               <span className={`block text-[1rem] font-semibold leading-tight ${closed && !seats ? "text-wine/55" : muted ? "text-wine/80" : "text-wine"}`}>
-                {k.tableName}
+                {startTime(event.startsAt, locale)}
               </span>
-              {/* A full Sunday keeps to two lines: its time no longer matters. */}
-              {closed && !seats ? null : (
-                <span className="mt-0.5 block text-[0.9rem] leading-tight text-wine/70">{startTime(event.startsAt, locale)}</span>
-              )}
               <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <span
                   className={`rounded-full px-2.5 py-1 leading-none ${

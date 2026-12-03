@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db/index";
 import { JOUW_TAFEL_TYPE, SUNDAY_SOCIAL_TYPE } from "@/lib/event-concepts";
-import { DISLIKED_LABELS, LIKED_LABELS, type DislikedReason, type LikedReason } from "@/lib/feedback-reasons";
+import { DISLIKED_LABELS, LIKED_LABELS, isSpendRange, type DislikedReason, type LikedReason, type SpendRange } from "@/lib/feedback-reasons";
 import { sundayNumberSql } from "@/lib/admin/sunday-number";
 import { REAL_REPORT_SQL } from "@/lib/feedback-report-sql";
 
@@ -55,6 +55,7 @@ export type FeedbackListRow = {
   mood: Mood | null;
   venueMood: Mood | null;
   venueRating: number | null;
+  spend: SpendRange | null;
   wants: string[];
   liked: string[];
   disliked: string[];
@@ -92,6 +93,7 @@ type VisitRow = {
   mood: Mood | null;
   venue_mood: Mood | null;
   venue_rating: number | null;
+  spend_range: string | null;
   liked: string[] | null;
   disliked: string[] | null;
   highlight: string | null;
@@ -125,7 +127,7 @@ export async function loadFeedbackOverview(
   const rows = await getDb().execute<VisitRow>(sql`
     select b.id as booking_id, b.email, b.customer_name as name, c.id as customer_id, e.id as event_id, e.starts_at, e.city,
       coalesce(fv.name, gv.name, (select v.name from event_venues ev join venues v on v.id = ev.venue_id where ev.event_id = e.id order by ev.position limit 1)) as venue,
-      g.number as group_number, f.mood, f.venue_mood, f.venue_rating, f.liked, f.disliked, f.highlight, f.improve,
+      g.number as group_number, f.mood, f.venue_mood, f.venue_rating, f.spend_range, f.liked, f.disliked, f.highlight, f.improve,
       (select array_agg(split_part(coalesce(tb.customer_name, 'Gast'), ' ', 1)) from jsonb_array_elements_text(coalesce(f.want_to_see, '[]'::jsonb)) w(id) join bookings tb on tb.id::text = w.id) as want_names,
       (select array_agg(w.id) from jsonb_array_elements_text(coalesce(f.want_to_see, '[]'::jsonb)) w(id)) as want_ids,
       exists (select 1 from email_log l where l.customer_id = b.customer_id and l.sent_at > e.starts_at
@@ -227,6 +229,7 @@ export async function loadFeedbackOverview(
         mood: r.mood,
         venueMood: r.venue_mood,
         venueRating: r.venue_rating,
+        spend: isSpendRange(r.spend_range) ? r.spend_range : null,
         wants: r.want_names ?? [],
         liked: (r.liked ?? []).map((k) => LIKED_LABELS.nl[k as LikedReason] ?? k),
         disliked: (r.disliked ?? []).map((k) => DISLIKED_LABELS.nl[k as DislikedReason] ?? k),

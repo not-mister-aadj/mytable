@@ -687,15 +687,12 @@ export function QuizChoose({
                         : cardCopy.otherCity
                       : cardCopy.next}
                 </span>
-                {chip.quiet && !soonText(event.startsAt) ? null : (
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-[0.72rem] font-semibold leading-none shadow-sm ${
-                      chip.tone === "solid" && !chip.quiet ? "bg-burgundy text-cream" : "bg-white/95 text-burgundy"
-                    }`}
-                  >
-                    {[chip.quiet ? null : chip.text, soonText(event.startsAt)].filter(Boolean).join(" · ")}
+                {/* On the photo only when and which; the seats left go below, like the rows. */}
+                {soonText(event.startsAt) ? (
+                  <span className="rounded-full bg-white/95 px-2.5 py-1 text-[0.72rem] font-semibold leading-none text-burgundy shadow-sm">
+                    {soonText(event.startsAt)}
                   </span>
-                )}
+                ) : null}
               </span>
             </span>
             {knownBand(event)}
@@ -708,6 +705,11 @@ export function QuizChoose({
                   {placeText(event)}
                 </span>
                 {fitRow(event, false, true)}
+                {chip.quiet ? null : (
+                  <span className={`mt-1.5 inline-block rounded-full px-2.5 py-1 text-[0.75rem] font-semibold leading-none ${CHIP_TONE[chip.tone]}`}>
+                    {chip.text}
+                  </span>
+                )}
               </span>
               <span className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-burgundy px-5 text-[0.8rem] font-semibold uppercase tracking-[0.08em] text-cream">
                 {cardCopy.reserveShort}

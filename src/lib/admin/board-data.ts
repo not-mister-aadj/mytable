@@ -90,8 +90,24 @@ export type CityRangeRow = {
 export type CohortRow = { month: string; guests: number; back30: number; back60: number; back90: number; backEver: number; matured: number };
 /** One day or one week (day is its first day). spendCents is null where the ad costs were not read in yet. */
 export type DayPoint = { day: string; inRange: boolean; seats: number; spendCents: number | null };
-export type UpcomingRow = { id: string; city: string; date: string; sold: number; capacity: number; daysLeft: number };
-export type HeldRow = { id: string; city: string; date: string; venue: string | null; sold: number; capacity: number; noShows: number };
+/** recent: seats sold for it in the last 14 days. */
+export type UpcomingRow = { id: string; city: string; date: string; sold: number; capacity: number; daysLeft: number; recent: number };
+/** promoters/detractors over answered make the NPS; spendAvg is the middle of the ranges, in euros. */
+export type HeldRow = {
+  id: string;
+  city: string;
+  date: string;
+  venue: string | null;
+  sold: number;
+  capacity: number;
+  noShows: number;
+  revenueCents: number;
+  answered: number;
+  promoters: number;
+  detractors: number;
+  stars: number | null;
+  spendAvg: number | null;
+};
 export type WinBackRow = { name: string; email: string; city: string; lastAt: string; nextAt: string };
 export type Share = { label: string; count: number };
 
@@ -629,14 +645,27 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
   // ---- the Sundays still to come, and the ones held in the range
   const upcoming = await q<UpcomingRow>(sql`
     select id::text as id, city, starts_at::text as date, spots_sold::int as sold, capacity::int as capacity,
-      greatest(0, ceil(extract(epoch from starts_at - now()) / 86400))::int as "daysLeft"
+      greatest(0, ceil(extract(epoch from starts_at - now()) / 86400))::int as "daysLeft",
+      (select coalesce(sum(b.seats), 0) from bookings b where b.event_id = events.id and b.payment_status = 'paid'
+        and b.created_at >= now() - interval '14 days')::int as recent
     from events where workflow_status = 'published' and experience_type in ${sql.raw(SUNDAYS)} and starts_at > now()
     order by starts_at limit 12`);
   const held = await q<HeldRow>(sql`
     select e.id::text as id, e.city, e.starts_at::text as date, e.spots_sold::int as sold, e.capacity::int as capacity,
       (select v.name from event_venues ev join venues v on v.id = ev.venue_id where ev.event_id = e.id order by ev.position limit 1) as venue,
-      (select coalesce(sum(b.seats), 0) from bookings b where b.event_id = e.id and ${sql.raw(SEATED)} and b.no_show_at is not null)::int as "noShows"
-    from events e where e.workflow_status = 'published' and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at < now()
+      (select coalesce(sum(b.seats), 0) from bookings b where b.event_id = e.id and ${sql.raw(SEATED)} and b.no_show_at is not null)::int as "noShows",
+      (select coalesce(sum(b.amount_cents), 0) from bookings b where b.event_id = e.id and ${sql.raw(SALE)})::int as "revenueCents",
+      f.answered, f.promoters, f.detractors, f.stars, f.spend_avg as "spendAvg"
+    from events e
+    left join lateral (
+      select count(*) filter (where bf.mood is not null)::int as answered,
+        count(*) filter (where bf.mood = 'great')::int as promoters,
+        count(*) filter (where bf.mood in ('meh', 'bad'))::int as detractors,
+        avg(bf.venue_rating)::float as stars,
+        avg(case bf.spend_range when '0-20' then 10 when '20-40' then 30 when '40-60' then 50 when '60-80' then 70 when '80+' then 90 end)::float as spend_avg
+      from booking_feedback bf join bookings b on b.id = bf.booking_id where b.event_id = e.id
+    ) f on true
+    where e.workflow_status = 'published' and e.experience_type in ${sql.raw(SUNDAYS)} and e.starts_at < now()
       and e.starts_at >= ${at(start)}::timestamptz and e.starts_at < ${at(end)}::timestamptz
     order by e.starts_at desc`);
   const [memberKinds] = await q<{ paying: number; complimentary: number }>(sql`

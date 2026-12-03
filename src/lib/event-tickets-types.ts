@@ -39,6 +39,15 @@ export type EventTicketRow = {
     answeredAt: string | null;
     requestSentAt: string | null;
   };
+  /** The customer's profile photo, if they set one. */
+  photoUrl: string | null;
+  customerId: string | null;
+  /** Their group on the Tafelindeling, once seated. */
+  groupNumber: number | null;
+  /** Said yes to "Kom je zondag?". */
+  confirmedAt: string | null;
+  /** Cancelled on the table page: paid, not coming. */
+  cancelledLateAt: string | null;
   /** Every email this address received from us, oldest first. */
   emails: Array<{ id: string; subject: string; kind: string; sentAt: string }>;
   transferDestination: EventTicketTransferDestination | null;

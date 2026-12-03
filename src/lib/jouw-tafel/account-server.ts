@@ -147,7 +147,7 @@ async function revealedVenues(bookingIds: string[]): Promise<Map<string, { name:
     ) fv on true
     where b.id in (${sql.join(bookingIds.map((id) => sql`${id}::uuid`), sql`, `)})
       and exists (
-        select 1 from bookings ob join email_log l on l.email_normalized = lower(trim(ob.email))
+        select 1 from bookings ob join email_log l on l.customer_id = ob.customer_id
         where ob.event_id = e.id and l.sent_at > e.starts_at - interval '14 days' and l.sent_at < e.starts_at
           and (l.subject ilike '%locatie%' or l.subject ilike '%location%' or l.subject ilike '%je Sunday Social bij%'
             or l.subject ilike '%your Sunday Social at%' or l.subject ilike '%volgende week zondag%' or l.subject ilike '%next sunday at%'

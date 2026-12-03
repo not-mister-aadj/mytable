@@ -14,6 +14,7 @@ export const CustomerActivityTypes = {
   bookingUnblocked: "booking_unblocked",
   paymentRefunded: "payment_refunded",
   paymentDisputed: "payment_disputed",
+  emailChanged: "email_changed",
 } as const;
 
 export type CustomerActivityType =

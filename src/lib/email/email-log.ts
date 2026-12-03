@@ -1,4 +1,4 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/db/index";
 import { customers, emailLog } from "@/db/schema";
 import { customerDisplayName, normalizeEmail } from "@/lib/customers/normalize";
@@ -85,15 +85,24 @@ export type EmailDeliveryState = {
 
 export type LoggedEmail = { id: string; subject: string; kind: string; sentAt: string } & EmailDeliveryState;
 
-/** What each address received, oldest first, without the mail itself. */
-export async function getLoggedEmailsFor(emails: string[]): Promise<Map<string, LoggedEmail[]>> {
-  const byEmail = new Map<string, LoggedEmail[]>();
-  const keys = [...new Set(emails.map(normalizeEmail))];
-  if (keys.length === 0 || !isDbConfigured()) return byEmail;
+/** Someone whose mails we look up: the customer, and the address as it is now. */
+export type MailPerson = { email: string; customerId?: string | null };
+
+/**
+ * What each person received, oldest first, without the mail itself. A mail
+ * counts when it went to the customer (whatever their address was then) or
+ * to the address they have now. Look up with `of(person)`.
+ */
+export async function getLoggedEmailsFor(people: MailPerson[]): Promise<{ of: (person: MailPerson) => LoggedEmail[] }> {
+  const emails = [...new Set(people.map((p) => normalizeEmail(p.email)))];
+  const ids = [...new Set(people.map((p) => p.customerId).filter((id): id is string => Boolean(id)))];
+  const empty = { of: () => [] as LoggedEmail[] };
+  if (emails.length === 0 || !isDbConfigured()) return empty;
   const rows = await getDb()
     .select({
       id: emailLog.id,
       emailNormalized: emailLog.emailNormalized,
+      customerId: emailLog.customerId,
       subject: emailLog.subject,
       sentAt: emailLog.sentAt,
       lastEvent: emailLog.lastEvent,
@@ -101,11 +110,11 @@ export async function getLoggedEmailsFor(emails: string[]): Promise<Map<string, 
       clickCount: emailLog.clickCount,
     })
     .from(emailLog)
-    .where(inArray(emailLog.emailNormalized, keys))
+    .where(ids.length ? or(inArray(emailLog.emailNormalized, emails), inArray(emailLog.customerId, ids)) : inArray(emailLog.emailNormalized, emails))
     .orderBy(emailLog.sentAt);
-  for (const row of rows) {
-    const list = byEmail.get(row.emailNormalized) ?? [];
-    list.push({
+  const mails = rows.map((row) => ({
+    row,
+    mail: {
       id: row.id,
       subject: row.subject,
       kind: emailKind(row.subject),
@@ -113,10 +122,16 @@ export async function getLoggedEmailsFor(emails: string[]): Promise<Map<string, 
       lastEvent: row.lastEvent,
       openCount: row.openCount,
       clickCount: row.clickCount,
-    });
-    byEmail.set(row.emailNormalized, list);
-  }
-  return byEmail;
+    } satisfies LoggedEmail,
+  }));
+  return {
+    of: (person) => {
+      const email = normalizeEmail(person.email);
+      return mails
+        .filter(({ row }) => row.emailNormalized === email || (person.customerId && row.customerId === person.customerId))
+        .map(({ mail }) => mail);
+    },
+  };
 }
 
 export async function getLoggedEmailHtml(id: string): Promise<{ subject: string; html: string | null; toEmail: string } | null> {
@@ -179,7 +194,7 @@ export async function getEmailLogList(): Promise<EmailLogListRow[]> {
       lastName: customers.lastName,
     })
     .from(emailLog)
-    .leftJoin(customers, eq(customers.emailNormalized, emailLog.emailNormalized))
+    .leftJoin(customers, eq(customers.id, emailLog.customerId))
     .orderBy(desc(emailLog.sentAt));
   return rows.map((row) => ({
     id: row.id,

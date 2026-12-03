@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/index";
 import { emailLog, inviteClicks, inviteSends } from "@/db/schema";
@@ -110,7 +110,7 @@ export async function getRecipientHistory(email: string): Promise<RecipientHisto
   const mails = await db
     .select({ at: emailLog.sentAt, subject: emailLog.subject, lastEvent: emailLog.lastEvent, resendId: emailLog.resendId })
     .from(emailLog)
-    .where(eq(emailLog.emailNormalized, key))
+    .where(or(eq(emailLog.emailNormalized, key), sql`${emailLog.customerId} = (select id from customers where email_normalized = ${key})`))
     .orderBy(desc(emailLog.sentAt))
     .limit(60);
   const sends = await db.select({ id: inviteSends.id, resendId: inviteSends.resendId }).from(inviteSends).where(eq(inviteSends.emailNormalized, key));

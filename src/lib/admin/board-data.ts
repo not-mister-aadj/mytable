@@ -457,7 +457,7 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
     q<{ signups: number; booked: number }>(sql`
       select count(distinct lower(w.email))::int as signups,
              count(distinct lower(w.email)) filter (where exists (
-               select 1 from bookings b where lower(b.email) = lower(w.email) and b.payment_status = 'paid' and b.amount_cents > 0 and b.created_at >= w.created_at))::int as booked
+               select 1 from bookings b where b.customer_id = w.customer_id and b.payment_status = 'paid' and b.amount_cents > 0 and b.created_at >= w.created_at))::int as booked
       from waitlist_signups w where w.created_at >= ${at(start)}::timestamptz and w.created_at < ${at(end)}::timestamptz`),
   ]);
 
@@ -468,7 +468,7 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
         coalesce(u.payload->'attribution'->'last', c.attribution->'last') as last,
         u.payload->>'utm_campaign' as utm_campaign, u.payload->>'utm_source' as utm_source, u.payload->>'utm_medium' as utm_medium
       from bookings b
-      left join customers c on lower(c.email) = lower(b.email)
+      left join customers c on c.id = b.customer_id
       left join lateral (select payload from booking_events be where be.booking_id = b.id and be.type = 'checkout_utm' limit 1) u on true
       where b.payment_status = 'paid' and b.amount_cents > 0
         and b.created_at >= ${at(start)}::timestamptz and b.created_at < ${at(end)}::timestamptz
@@ -741,7 +741,7 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
     with r as (
       select b.*, e.starts_at,
         coalesce(date_part('year', age(e.starts_at, b.birth_date)),
-          case (select w.preferences->'ageRange'->>0 from waitlist_signups w where lower(w.email) = lower(b.email) order by w.created_at desc limit 1)
+          case (select w.preferences->'ageRange'->>0 from waitlist_signups w where w.customer_id = b.customer_id order by w.created_at desc limit 1)
             when '25_34' then 30 when '35_44' then 40 when '45_plus' then 50 when '18_24' then 22 else null end) as age_years,
         ${sql.raw(earlierVisit("lower(trim(b.email))", "e.starts_at"))} as returning_guest
       from bookings b join events e on e.id = b.event_id

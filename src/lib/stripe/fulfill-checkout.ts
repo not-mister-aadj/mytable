@@ -91,10 +91,7 @@ async function runPostPaymentSideEffects(
       });
     }
 
-    const priorPaid = await countPriorPaidBookings(
-      updated.booking.email,
-      updated.booking.id,
-    );
+    const priorPaid = await countPriorPaidBookings(updated.booking, updated.booking.id);
     const paymentProps = {
       booking_id: updated.booking.id,
       event_id: updated.ev.id,
@@ -174,8 +171,9 @@ async function deliverConfirmationEmail(
   await deliverBookingConfirmationEmail(booking, event, context);
 }
 
+/** Earlier paid bookings of the same customer (any address they had), else of the address. */
 async function countPriorPaidBookings(
-  email: string,
+  booking: { email: string; customerId: string | null },
   excludeBookingId: string,
 ): Promise<number> {
   const db = getDb();
@@ -184,7 +182,7 @@ async function countPriorPaidBookings(
     .from(bookings)
     .where(
       and(
-        eq(bookings.email, email),
+        booking.customerId ? eq(bookings.customerId, booking.customerId) : eq(bookings.email, booking.email),
         eq(bookings.paymentStatus, "paid"),
         sql`${bookings.id} != ${excludeBookingId}`,
       ),

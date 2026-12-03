@@ -184,11 +184,8 @@ export async function liftBookingBlock(customerId: string): Promise<void> {
   const db = getDb();
   await db.update(customers).set({ bookingBlockedUntil: null, updatedAt: new Date() }).where(eq(customers.id, customerId));
   // A block mail still waiting for Monday would now be wrong.
-  const [c] = await db.select({ email: customers.emailNormalized }).from(customers).where(eq(customers.id, customerId)).limit(1);
-  if (c) {
-    const own = await db.select({ id: bookings.id }).from(bookings).where(sql`lower(trim(${bookings.email})) = ${c.email}`);
-    await cancelPlannedMissMails(own.map((b) => b.id)).catch(() => undefined);
-  }
+  const own = await db.select({ id: bookings.id }).from(bookings).where(eq(bookings.customerId, customerId));
+  await cancelPlannedMissMails(own.map((b) => b.id)).catch(() => undefined);
   await logCustomerActivity({ customerId, type: CustomerActivityTypes.bookingUnblocked, title: "Mag weer boeken" });
 }
 

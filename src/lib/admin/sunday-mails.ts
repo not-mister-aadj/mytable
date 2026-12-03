@@ -168,17 +168,21 @@ export async function loadSundayMailContext(eventId: string): Promise<SundayMail
     : [];
   const numberById = new Map(groups.map((g) => [g.id, g.number]));
 
+  // A guest is their customer: what went to an address they had before still counts.
   const emails = rows.map((r) => normalizeEmail(r.email));
+  const customerIds = [...new Set(rows.map((r) => r.customerId).filter((id): id is string => Boolean(id)))];
+  const ofCustomer = (column: ReturnType<typeof sql.raw>) =>
+    customerIds.length ? sql`${column} in (${sql.join(customerIds.map((id) => sql`${id}`), sql`, `)})` : sql`false`;
   const since = (days: number) => new Date(event.startsAt.getTime() - days * 86_400_000);
   const sent = async (pattern: ReturnType<typeof sql.raw>, days: number) =>
     emails.length
       ? new Set(
           (
-            await db.execute<{ email_normalized: string }>(sql`
-              select distinct email_normalized from email_log
-              where email_normalized in (${sql.join(emails.map((e) => sql`${e}`), sql`, `)})
+            await db.execute<{ customer_id: string | null; email_normalized: string }>(sql`
+              select distinct customer_id, email_normalized from email_log
+              where (${ofCustomer(sql.raw("customer_id"))} or email_normalized in (${sql.join(emails.map((e) => sql`${e}`), sql`, `)}))
                 and sent_at > ${since(days).toISOString()}::timestamptz and ${pattern}`)
-          ).map((r) => r.email_normalized),
+          ).flatMap((r) => [`e:${r.email_normalized}`, ...(r.customer_id ? [`c:${r.customer_id}`] : [])]),
         )
       : new Set<string>();
   const ids = rows.map((r) => r.id);
@@ -188,9 +192,9 @@ export async function loadSundayMailContext(eventId: string): Promise<SundayMail
     sent(CONFIRM_AGAIN_SENT, 10),
     // Who sat at a table before this Sunday: not a first-timer.
     emails.length
-      ? db.execute<{ email: string }>(sql`
-          select distinct lower(trim(b.email)) as email from bookings b join events e on e.id = b.event_id
-          where lower(trim(b.email)) in (${sql.join(emails.map((e) => sql`${e}`), sql`, `)})
+      ? db.execute<{ customer_id: string | null; email: string }>(sql`
+          select distinct b.customer_id, lower(trim(b.email)) as email from bookings b join events e on e.id = b.event_id
+          where (${ofCustomer(sql.raw("b.customer_id"))} or lower(trim(b.email)) in (${sql.join(emails.map((e) => sql`${e}`), sql`, `)}))
             and b.payment_status = 'paid' and b.lifecycle_status = 'active' and b.cancelled_late_at is null and b.no_show_at is null
             and e.starts_at < ${event.startsAt.toISOString()}::timestamptz`)
       : [],
@@ -216,11 +220,12 @@ export async function loadSundayMailContext(eventId: string): Promise<SundayMail
   const picked = new Map(picks.map((p) => [p.id, Array.isArray(p.wantToSee) ? (p.wantToSee as string[]) : []]));
   const likedBy = (id: string) => [...picked].filter(([from, to]) => from !== id && to.includes(id)).length;
 
-  const earlierEmails = new Set([...earlier].map((r) => r.email));
+  const earlierKeys = new Set([...earlier].flatMap((r) => [`e:${r.email}`, ...(r.customer_id ? [`c:${r.customer_id}`] : [])]));
 
   const guests: Guest[] = rows.map((b) => {
     const open = [b.introAskMeAbout, b.introFavoriteSpot, b.introIntoNow].some((v) => v?.trim());
-    const key = normalizeEmail(b.email);
+    const keys = [`e:${normalizeEmail(b.email)}`, ...(b.customerId ? [`c:${b.customerId}`] : [])];
+    const has = (set: Set<string>) => keys.some((k) => set.has(k));
     return {
       bookingId: b.id,
       email: b.email.trim(),
@@ -231,17 +236,17 @@ export async function loadSundayMailContext(eventId: string): Promise<SundayMail
       groupId: b.groupId,
       groupNumber: b.groupId ? (numberById.get(b.groupId) ?? null) : null,
       needsIntro: !open,
-      sentLocation: locationSent.has(key),
-      sentConfirm: confirmSent.has(key),
-      sentConfirmAgain: confirmAgainSent.has(key),
+      sentLocation: has(locationSent),
+      sentConfirm: has(confirmSent),
+      sentConfirmAgain: has(confirmAgainSent),
       confirmed: Boolean(b.attendanceConfirmedAt),
       member: Boolean(b.membershipId),
-      firstTime: !earlierEmails.has(key),
-      sentSaturday: saturdaySent.has(key),
-      sentMorning: morningSent.has(key),
-      sentFeedback: feedbackSent.has(key),
-      sentReminder: reminderSent.has(key),
-      sentLiked: likedSent.has(key),
+      firstTime: !has(earlierKeys),
+      sentSaturday: has(saturdaySent),
+      sentMorning: has(morningSent),
+      sentFeedback: has(feedbackSent),
+      sentReminder: has(reminderSent),
+      sentLiked: has(likedSent),
       likedBy: likedBy(b.id),
       pickedSomeone: (picked.get(b.id)?.length ?? 0) > 0,
       noShow: Boolean(b.noShowAt),
@@ -506,7 +511,7 @@ async function composeSundayMail(
     const next = page?.next;
     // Already booked that date: just the question.
     const booked = next
-      ? (await getDb().select({ id: bookings.id }).from(bookings).where(and(eq(bookings.eventId, next.eventId), sql`lower(${bookings.email}) = ${normalizeEmail(guest.email)}`, eq(bookings.paymentStatus, "paid"))).limit(1)).length > 0
+      ? (await getDb().select({ id: bookings.id }).from(bookings).where(and(eq(bookings.eventId, next.eventId), sql`${bookings.customerId} = (select customer_id from bookings where id = ${guest.bookingId})`, eq(bookings.paymentStatus, "paid"))).limit(1)).length > 0
       : false;
     return {
       subject: nl ? `Wie wil je terugzien? · ${shortDate(ctx.startsAt, locale)}` : `Who would you like to see again? · ${shortDate(ctx.startsAt, locale)}`,

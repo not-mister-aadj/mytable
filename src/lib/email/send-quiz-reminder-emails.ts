@@ -77,7 +77,8 @@ export async function sendQuizReminderEmails(now: Date = new Date()): Promise<Qu
       and (u.raw_user_meta_data -> ${QUIZ_METADATA_KEY} ->> 'updatedAt')::bigint between ${SINCE} and ${due}
       and coalesce(u.raw_user_meta_data -> ${QUIZ_METADATA_KEY} ->> 'completedAt', '') = ''
       and not exists (select 1 from bookings b where lower(b.email) = lower(trim(u.email)) and b.payment_status = 'paid')
-      and not exists (select 1 from email_log l where l.email_normalized = lower(trim(u.email)) and l.template = ${QUIZ_REMINDER_KIND})
+      and not exists (select 1 from email_log l left join customers c on c.id = l.customer_id
+        where (l.email_normalized = lower(trim(u.email)) or c.email_normalized = lower(trim(u.email))) and l.template = ${QUIZ_REMINDER_KIND})
     order by 2
     limit 20
   `)) as unknown as Array<{ id: string; email: string; meta: Record<string, unknown> | null }>;

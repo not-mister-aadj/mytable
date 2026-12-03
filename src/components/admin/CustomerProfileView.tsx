@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { AdminCustomerProfile } from "@/lib/admin-customers-data";
-import { setCustomerFrozenAction, updateCustomerNotesAction } from "@/app/admin/(dashboard)/customers/actions";
+import { changeCustomerEmailAction, setCustomerFrozenAction, updateCustomerNotesAction } from "@/app/admin/(dashboard)/customers/actions";
 import { hasFrozenTag } from "@/lib/customers/freeze-logic";
 import { adminPath } from "@/lib/admin-url";
 import { formatMoney } from "@/lib/booking-display";
@@ -102,7 +102,7 @@ const ACTIVITY_FILTERS = [
   {
     id: "hold",
     label: "Slot en disputen",
-    types: ["account_frozen", "account_unfrozen", "payment_disputed", "payment_refunded"],
+    types: ["account_frozen", "account_unfrozen", "payment_disputed", "payment_refunded", "email_changed"],
   },
 ] as const;
 
@@ -177,7 +177,7 @@ export function CustomerProfileView({
           <h1 className="mt-3 font-serif text-3xl text-burgundy sm:text-4xl">
             {profile.displayName}
           </h1>
-          <p className="mt-2 text-sm text-wine/65">{profile.email}</p>
+          <EmailLine customerId={profile.id} email={profile.email} />
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${customerStatusPillClass(profile.status)}`}
@@ -489,5 +489,73 @@ export function CustomerProfileView({
         )}
       </section>
     </div>
+  );
+}
+
+/** The address, and changing it: login, bookings and invites move along. */
+function EmailLine({ customerId, email }: { customerId: string; email: string }) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(email);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function save() {
+    const next = value.trim();
+    if (!next || next.toLowerCase() === email.toLowerCase()) return setEditing(false);
+    if (!window.confirm(`E-mailadres wijzigen naar ${next}? Inloggen, boekingen en uitnodigingen gaan mee.`)) return;
+    setError(null);
+    startTransition(async () => {
+      const result = await changeCustomerEmailAction(customerId, next);
+      if (!result.ok) return setError(result.error);
+      setEditing(false);
+      router.refresh();
+    });
+  }
+
+  if (!editing) {
+    return (
+      <p className="mt-2 flex items-center gap-2 text-sm text-wine/65">
+        {email}
+        <button
+          type="button"
+          onClick={() => {
+            setValue(email);
+            setEditing(true);
+          }}
+          className="text-xs font-semibold text-wine/45 underline-offset-2 transition hover:text-burgundy hover:underline"
+        >
+          Wijzig
+        </button>
+      </p>
+    );
+  }
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <input
+        type="email"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        autoFocus
+        className="min-h-8 w-72 max-w-full rounded-lg border border-border-subtle bg-white px-2.5 text-sm text-wine focus:border-burgundy/50 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={pending}
+        className="inline-flex min-h-8 items-center rounded-full bg-burgundy px-3.5 text-xs font-semibold text-cream disabled:opacity-50"
+      >
+        {pending ? "Bezig" : "Opslaan"}
+      </button>
+      <button type="button" onClick={() => setEditing(false)} className="text-xs font-semibold text-wine/50 hover:text-burgundy">
+        Annuleer
+      </button>
+      {error ? <span className="w-full text-xs font-semibold text-red-700">{error}</span> : null}
+    </form>
   );
 }

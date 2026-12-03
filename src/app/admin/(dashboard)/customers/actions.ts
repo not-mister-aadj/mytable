@@ -6,6 +6,7 @@ import { customers } from "@/db/schema";
 import { getDb, isDbConfigured } from "@/db/index";
 import { requireAdmin } from "@/lib/admin-auth";
 import { onNoteAdded } from "@/lib/customers/hooks";
+import { changeCustomerEmail } from "@/lib/customers/change-email";
 import { setCustomerFrozen } from "@/lib/customers/freeze";
 import { liftBookingBlock, waiveMissedSunday } from "@/lib/missed-sundays/server";
 import { adminPath } from "@/lib/admin-url";
@@ -82,4 +83,18 @@ export async function waiveMissedSundayAction(customerId: string, bookingId: str
   await requireAdmin();
   await waiveMissedSunday(bookingId);
   revalidatePath(adminPath(`/customers/${customerId}`));
+}
+
+/** Moves the customer to another address, everywhere (see changeCustomerEmail). */
+export async function changeCustomerEmailAction(
+  customerId: string,
+  email: string,
+): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
+  const { user } = await requireAdmin();
+  if (!isDbConfigured()) return { ok: false, error: "Database niet geconfigureerd" };
+  const result = await changeCustomerEmail(customerId, email, user.email ?? "admin");
+  if (!result.ok) return result;
+  revalidatePath(adminPath(`/customers/${customerId}`));
+  revalidatePath(adminPath("/customers"));
+  return { ok: true, email: result.to };
 }

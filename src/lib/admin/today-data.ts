@@ -31,6 +31,8 @@ export type UpcomingSunday = {
   /** Guests who got the Saturday mail (group, tablemates, our picks). */
   saturdaySent: number;
   notifyWaiting: number;
+  /** Bars this Sunday's guests already sat at before, most guests first. */
+  visitedBars: Array<{ name: string; guests: number }>;
   /** Whole days from today (Amsterdam) to the Sunday. */
   daysUntil: number;
 };
@@ -125,8 +127,41 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     locationSent: r.location_sent,
     saturdaySent: r.saturday_sent,
     notifyWaiting: r.notify_waiting,
+    visitedBars: [],
     daysUntil: daysBetween(today, amsterdamDay(new Date(r.starts_at))),
   }));
+
+  // Where this Sunday's guests sat before: only Sundays they really came to
+  // (no late cancel, no no-show), at their group's bar, else the Sunday's first.
+  if (sundays.length > 0) {
+    const ids = sundays.map((s) => `'${s.id}'`).join(",");
+    const visited = (await db.execute(sql.raw(`
+      with guest as (
+        select distinct b.event_id, lower(trim(b.email)) as email
+        from bookings b
+        where b.event_id in (${ids}) and b.payment_status = 'paid' and b.lifecycle_status = 'active' and b.cancelled_late_at is null
+      ), past as (
+        select lower(trim(b.email)) as email, coalesce(gv.name, fv.name) as venue
+        from bookings b
+        join events e on e.id = b.event_id
+        left join event_groups g on g.id = b.group_id
+        left join venues gv on gv.id = g.venue_id
+        left join lateral (
+          select v.name from event_venues ev join venues v on v.id = ev.venue_id
+          where ev.event_id = e.id order by ev.position limit 1
+        ) fv on true
+        where b.payment_status = 'paid' and b.lifecycle_status = 'active'
+          and b.no_show_at is null and b.cancelled_late_at is null
+          and e.experience_type in ('${SUNDAY_SOCIAL_TYPE}', '${JOUW_TAFEL_TYPE}')
+          and e.starts_at < now()
+      )
+      select guest.event_id, past.venue as name, count(distinct guest.email)::int as guests
+      from guest join past on past.email = guest.email
+      where past.venue is not null
+      group by guest.event_id, past.venue
+      order by guests desc, name`))) as unknown as Array<{ event_id: string; name: string; guests: number }>;
+    for (const s of sundays) s.visitedBars = visited.filter((v) => v.event_id === s.id).map((v) => ({ name: v.name, guests: v.guests }));
+  }
 
   const todos: Omit<TodoItem, "since">[] = [];
   const dayLabel = (s: UpcomingSunday) =>

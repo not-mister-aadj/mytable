@@ -3,10 +3,10 @@ import { headers } from "next/headers";
 import { adminPath } from "@/lib/admin-url";
 import { isDbConfigured } from "@/db/index";
 import { requireAdmin } from "@/lib/admin-auth";
-import { getTodayData, type TodoItem, type UpcomingSunday } from "@/lib/admin/today-data";
+import { getTodayData, type TodoItem } from "@/lib/admin/today-data";
 import { EMAIL_DAY_LIMIT, EMAIL_DAY_WARN, emailVolume } from "@/lib/email/volume";
 import { dismissTodoAction, restoreTodoAction } from "./today-actions";
-import { SundayNotes } from "@/components/admin/SundayNotes";
+import { SundayCard } from "@/components/admin/SundayCard";
 
 /** "Vandaag": what needs doing this week, the coming Sundays and the month. */
 export default async function AdminTodayPage() {
@@ -177,57 +177,6 @@ function DismissedTodos({ todos }: { todos: TodoItem[] }) {
         ))}
       </ul>
     </details>
-  );
-}
-
-function SundayCard({ sunday, href }: { sunday: UpcomingSunday; href: string }) {
-  const pct = sunday.capacity > 0 ? Math.min(100, Math.round((sunday.seatsSold / sunday.capacity) * 100)) : 0;
-  const full = sunday.seatsSold >= sunday.capacity;
-  const date = new Intl.DateTimeFormat("nl-NL", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "Europe/Amsterdam",
-  }).format(new Date(sunday.startsAt));
-  const when =
-    sunday.daysUntil <= 0 ? "vandaag" : sunday.daysUntil === 1 ? "morgen" : `over ${sunday.daysUntil} dagen`;
-  const answered = sunday.guests - sunday.questionsOpen;
-
-  return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-border-subtle bg-beige/60 transition hover:border-burgundy/30">
-    <Link href={href} className="block p-4 transition hover:bg-cream/70">
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="font-medium text-wine">{sunday.city}</p>
-        <p className="text-xs text-wine/50">{when}</p>
-      </div>
-      <p className="text-sm text-wine/60">{date}</p>
-      {sunday.venueNames.length > 0 ? (
-        <p className="mt-1.5 truncate text-sm font-medium text-wine">{sunday.venueNames.join(" · ")}</p>
-      ) : (
-        <p className="mt-1.5 text-sm font-medium text-amber-700">Geen bar</p>
-      )}
-      <div className="mt-3 flex items-center gap-2">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-wine/10">
-          <div className={`h-full rounded-full ${full ? "bg-emerald-600" : "bg-burgundy/70"}`} style={{ width: `${pct}%` }} />
-        </div>
-        <span className="text-xs tabular-nums text-wine/70">
-          {sunday.seatsSold}/{sunday.capacity}
-          {sunday.cancelledSeats > 0 ? <span className="text-wine/45"> · {sunday.cancelledSeats} afgezegd</span> : null}
-        </span>
-      </div>
-      {sunday.guests > 0 ? (
-        <p className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-wine/55">
-          <span>
-            Vragen {answered}/{sunday.guests}
-          </span>
-          <span>Locatie {sunday.locationSent > 0 ? `${sunday.locationSent}/${sunday.guests}` : "nog niet"}</span>
-        </p>
-      ) : (
-        <p className="mt-2.5 text-xs text-wine/45">Nog geen gasten</p>
-      )}
-    </Link>
-    <SundayNotes eventId={sunday.id} venueId={sunday.venueId} notes={sunday.notes} />
-    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
-import { bookings, customers, events } from "@/db/schema";
+import { bookings, customers, eventGroups, events } from "@/db/schema";
 import { getDb } from "@/db/index";
 import {
   formatSeatingPreference,
@@ -59,6 +59,17 @@ export async function getEventTicketsData(
       ),
     )
     .orderBy(desc(bookings.createdAt));
+
+  const customerIds = [...new Set(ticketRows.map((b) => b.customerId).filter((id): id is string => Boolean(id)))];
+  const groupIds = [...new Set(ticketRows.map((b) => b.groupId).filter((id): id is string => Boolean(id)))];
+  const [photoRows, groupRows] = await Promise.all([
+    customerIds.length
+      ? db.select({ id: customers.id, photoUrl: customers.photoUrl }).from(customers).where(inArray(customers.id, customerIds))
+      : [],
+    groupIds.length ? db.select({ id: eventGroups.id, number: eventGroups.number }).from(eventGroups).where(inArray(eventGroups.id, groupIds)) : [],
+  ]);
+  const photoBy = new Map(photoRows.map((r) => [r.id, r.photoUrl]));
+  const groupBy = new Map(groupRows.map((r) => [r.id, r.number]));
 
   const mailsOf = await getLoggedEmailsFor(ticketRows.map((b) => ({ email: b.email, customerId: b.customerId }))).catch(
     () => ({ of: () => [] }),
@@ -147,6 +158,11 @@ export async function getEventTicketsData(
           answeredAt: b.introAnsweredAt?.toISOString() ?? null,
           requestSentAt: b.introRequestSentAt?.toISOString() ?? null,
         },
+        photoUrl: b.customerId ? (photoBy.get(b.customerId) ?? null) : null,
+        customerId: b.customerId,
+        groupNumber: b.groupId ? (groupBy.get(b.groupId) ?? null) : null,
+        confirmedAt: b.attendanceConfirmedAt?.toISOString() ?? null,
+        cancelledLateAt: b.cancelledLateAt?.toISOString() ?? null,
         emails: mailsOf.of({ email: b.email, customerId: b.customerId }),
         transferDestination: destination
           ? {

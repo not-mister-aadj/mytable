@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
-import { motion } from "framer-motion";
+import { useContext, useMemo, useState, useTransition } from "react";
 import {
   markBookingNoShowAction,
   removeBookingFromEventAction,
@@ -22,6 +21,7 @@ import type {
 } from "@/lib/event-tickets-types";
 import { formatEventAdminListDate } from "@/lib/event-datetime-local";
 import { EmailPreviewDialog } from "@/components/admin/EmailPreviewDialog";
+import { GuestAvatar } from "@/components/admin/GuestAvatar";
 import { GuestHistoryChips, GuestHistoryContext, useMissedSundays } from "@/components/admin/GuestHistoryChips";
 import type { GuestHistory } from "@/lib/admin/table-history";
 
@@ -41,59 +41,6 @@ function formatEventDate(iso: string) {
 
 function guestLabel(ticket: EventTicketRow) {
   return ticket.customerName?.trim() || "Gast zonder naam";
-}
-
-function guestInitials(ticket: EventTicketRow) {
-  const name = guestLabel(ticket);
-  const parts = name.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
-
-
-
-
-
-
-/** "Lid" on a member's booking (own seat free, guest at member price) and
- * "Niet gekomen" once marked. */
-function MemberBadges({ ticket }: { ticket: EventTicketRow }) {
-  if (!ticket.isMember && !ticket.noShowAt) return null;
-  return (
-    <span className="mt-1.5 flex flex-wrap gap-1.5">
-      {ticket.isMember ? (
-        <span
-          title={`Lid: eigen plek inbegrepen, betaald ${ticket.amountLabel}`}
-          className="inline-flex rounded-full bg-gold/15 px-2.5 py-1 text-xs font-semibold text-[#7d5c2c] ring-1 ring-inset ring-gold/30"
-        >
-          Lid · {ticket.amountLabel}
-        </span>
-      ) : null}
-      {ticket.noShowAt ? (
-        <span className="inline-flex rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-900 ring-1 ring-inset ring-red-200">
-          Niet gekomen
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-function TicketStatusBadge({ ticket }: { ticket: EventTicketRow }) {
-  if (ticket.lifecycleStatus === "transferred") {
-    return (
-      <span className="inline-flex rounded-full bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-900 ring-1 ring-inset ring-orange-300/70">
-        Verplaatst
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200/60">
-      Actief
-    </span>
-  );
 }
 
 function GuestNotes({ ticket }: { ticket: EventTicketRow }) {
@@ -192,58 +139,6 @@ function IntroAnswers({ ticket }: { ticket: EventTicketRow }) {
   );
 }
 
-/** Answered or not, and every email this guest got (click for the mail). */
-function GuestIntroAndMails({ ticket }: { ticket: EventTicketRow }) {
-  const [showAnswers, setShowAnswers] = useState(false);
-  const [preview, setPreview] = useState<EventTicketRow["emails"][number] | null>(null);
-  const state = introState(ticket);
-
-  return (
-    <div className="mt-2.5">
-      <button
-        type="button"
-        onClick={() => setShowAnswers((open) => !open)}
-        aria-expanded={showAnswers}
-        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition hover:opacity-80 ${state.className}`}
-      >
-        {state.label}
-        <span aria-hidden className="text-[10px]">{showAnswers ? "▲" : "▼"}</span>
-      </button>
-      {showAnswers ? <IntroAnswers ticket={ticket} /> : null}
-
-      <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-wine/60">
-        <span className="mr-1 text-wine/40">Mails:</span>
-        {ticket.emails.length === 0 ? (
-          <span className="text-wine/40">nog geen bekend</span>
-        ) : (
-          ticket.emails.map((mail, i) => (
-            <span key={mail.id} className="inline-flex items-center">
-              {i > 0 ? <span className="mx-1 text-wine/25">·</span> : null}
-              <button
-                type="button"
-                onClick={() => setPreview(mail)}
-                title={`${mail.subject} · ${longDateTime.format(new Date(mail.sentAt))}`}
-                className="underline decoration-wine/25 underline-offset-2 transition hover:text-burgundy hover:decoration-burgundy/50"
-              >
-                {mail.kind} {shortDate.format(new Date(mail.sentAt))}
-              </button>
-            </span>
-          ))
-        )}
-      </div>
-
-      {preview ? (
-        <EmailPreviewDialog
-          logId={preview.id}
-          subject={preview.subject}
-          sentAt={preview.sentAt}
-          to={ticket.email}
-          onClose={() => setPreview(null)}
-        />
-      ) : null}
-    </div>
-  );
-}
 
 function TransferDestinationBlock({ ticket }: { ticket: EventTicketRow }) {
   if (!ticket.transferDestination) return null;
@@ -452,162 +347,6 @@ Dit is een lid: de eerste keer krijgt ze een vriendelijke waarschuwing, daarna k
   );
 }
 
-/** Moving, resending and removing are rare: they sit behind "…" so the
- * list stays calm. */
-function ActionsMenu({ children }: { children: React.ReactNode }) {
-  return (
-    <details className="group relative inline-block text-left">
-      <summary
-        aria-label="Acties"
-        className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-full border border-border-subtle bg-cream text-wine/60 transition hover:border-burgundy/30 hover:text-burgundy [&::-webkit-details-marker]:hidden"
-      >
-        …
-      </summary>
-      <div className="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-border-subtle bg-beige p-3 shadow-xl">
-        {children}
-      </div>
-    </details>
-  );
-}
-
-function GuestCard({
-  ticket,
-  eventId,
-  targets,
-  onChanged,
-  index,
-}: {
-  ticket: EventTicketRow;
-  eventId: string;
-  targets: TransferTargetEvent[];
-  onChanged: () => void;
-  index: number;
-}) {
-  const isTransferred = ticket.lifecycleStatus === "transferred";
-  const missed = useMissedSundays(ticket.id) > 0;
-
-  return (
-    <motion.article
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, delay: index * 0.04 }}
-      className={`rounded-2xl border p-5 shadow-[0_8px_30px_rgba(43,13,18,0.04)] ${
-        missed ? "border-red-300 bg-red-50" : isTransferred ? "border-border-subtle/80 bg-orange-50/30" : "border-border-subtle/80 bg-cream/70"
-      }`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-burgundy/10 font-medium text-burgundy">
-            {guestInitials(ticket)}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate font-medium text-wine">{guestLabel(ticket)}</p>
-            <GuestHistoryChips bookingId={ticket.id} />
-            <p className="mt-0.5 truncate text-sm text-wine/55">{ticket.email}</p>
-            <p className="mt-2 font-mono text-xs tracking-wide text-wine/45">
-              {ticket.reservationCode}
-              <span className="mx-2 text-wine/25">·</span>
-              {ticket.seats} {ticket.seats === 1 ? "plek" : "plekken"}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-col items-end">
-          <TicketStatusBadge ticket={ticket} />
-          <MemberBadges ticket={ticket} />
-        </div>
-      </div>
-
-      <GuestNotes ticket={ticket} />
-      <GuestIntroAndMails ticket={ticket} />
-      {isTransferred ? <TransferDestinationBlock ticket={ticket} /> : null}
-
-      <div className="mt-3 flex justify-end">
-        <ActionsMenu>
-          <GuestActions
-            ticket={ticket}
-            eventId={eventId}
-            targets={targets}
-            onChanged={onChanged}
-            layout="card"
-          />
-        </ActionsMenu>
-      </div>
-    </motion.article>
-  );
-}
-
-function GuestTableRow({
-  ticket,
-  eventId,
-  targets,
-  onChanged,
-  index,
-}: {
-  ticket: EventTicketRow;
-  eventId: string;
-  targets: TransferTargetEvent[];
-  onChanged: () => void;
-  index: number;
-}) {
-  const isTransferred = ticket.lifecycleStatus === "transferred";
-  const missed = useMissedSundays(ticket.id) > 0;
-
-  return (
-    <motion.tr
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, delay: index * 0.02 }}
-      className={`border-b border-border-subtle/50 align-top ${
-        missed ? "bg-red-50" : isTransferred ? "bg-orange-50/35" : "hover:bg-cream/60"
-      }`}
-    >
-      <td className="px-5 py-4">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-burgundy/10 text-sm font-medium text-burgundy">
-            {guestInitials(ticket)}
-          </div>
-          <div className="min-w-0">
-            <p className="font-medium text-wine">{guestLabel(ticket)}</p>
-            <GuestHistoryChips bookingId={ticket.id} />
-            <p className="mt-0.5 text-xs text-wine/55">{ticket.email}</p>
-            <GuestNotes ticket={ticket} />
-            <GuestIntroAndMails ticket={ticket} />
-          </div>
-        </div>
-      </td>
-      <td className="px-5 py-4">
-        <span className="font-mono text-xs tracking-wide text-wine/60">
-          {ticket.reservationCode}
-        </span>
-      </td>
-      <td className="px-5 py-4 font-medium text-wine">{ticket.seats}</td>
-      <td className="px-5 py-4">
-        {ticket.dietaryNotes?.trim() ? (
-          <span className="text-xs text-wine/70">{ticket.dietaryNotes.trim()}</span>
-        ) : (
-          <span className="text-xs text-wine/35">–</span>
-        )}
-      </td>
-      <td className="px-5 py-4">
-        <TicketStatusBadge ticket={ticket} />
-        <MemberBadges ticket={ticket} />
-        {isTransferred ? <TransferDestinationBlock ticket={ticket} /> : null}
-      </td>
-      <td className="px-5 py-4 text-right">
-        <ActionsMenu>
-          <GuestActions
-            ticket={ticket}
-            eventId={eventId}
-            targets={targets}
-            onChanged={onChanged}
-            layout="inline"
-          />
-        </ActionsMenu>
-      </td>
-    </motion.tr>
-  );
-}
-
 const CONVERSATION_STYLE_LABELS: Record<string, string> = {
   talker: "Prater",
   listener: "Luisteraar",
@@ -619,6 +358,201 @@ const WINE_LABELS: Record<string, string> = {
   white: "Wit",
   bubbles: "Bubbels",
 };
+
+
+const MOOD_SHORT: Record<string, string> = { great: "Geweldig", good: "Leuk", meh: "Matig", bad: "Niet leuk" };
+
+type Filter = "alle" | "nieuw" | "lid" | "vragen" | "bevestigd" | "afgezegd" | "verplaatst";
+type Sort = "naam" | "geboekt";
+
+const CONFIRM_KIND = /kom je zondag|are you coming/i;
+
+function questionsDone(ticket: EventTicketRow): "yes" | "half" | "no" {
+  const { intro } = ticket;
+  if ([intro.askMeAbout, intro.favoriteSpot, intro.intoNow].some((v) => v?.trim())) return "yes";
+  return intro.answeredAt ? "half" : "no";
+}
+
+/** Asked "Kom je zondag?" and no yes yet. */
+function waitsForConfirm(ticket: EventTicketRow): boolean {
+  return !ticket.confirmedAt && ticket.emails.some((m) => CONFIRM_KIND.test(m.subject));
+}
+
+function isActive(ticket: EventTicketRow): boolean {
+  return ticket.lifecycleStatus === "active" && !ticket.cancelledLateAt;
+}
+
+function Mark({ state, title }: { state: "yes" | "half" | "wait" | "no" | "none"; title: string }) {
+  if (state === "none") return <span className="sr-only">{title}</span>;
+  const look = {
+    yes: { cls: "text-emerald-600", path: "M5 12.5l4.5 4.5L19 7.5" },
+    half: { cls: "text-amber-600", path: "M6 12h12" },
+    wait: { cls: "text-amber-600", path: "M12 7v5l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
+    no: { cls: "text-wine/25", path: "M12 12h.01" },
+  }[state];
+  return (
+    <svg viewBox="0 0 24 24" className={`h-4 w-4 ${look.cls}`} fill="none" stroke="currentColor" strokeWidth={state === "no" ? 4 : 2.2} strokeLinecap="round" strokeLinejoin="round" aria-label={title} role="img">
+      <title>{title}</title>
+      <path d={look.path} />
+    </svg>
+  );
+}
+
+const tagCls = "rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight";
+
+/** The tags that matter at a glance; everything else is in the unfolded part. */
+function RowTags({ ticket }: { ticket: EventTicketRow }) {
+  const h = useContext(GuestHistoryContext)[ticket.id];
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {h ? (
+        <span className={`${tagCls} ${h.before === 0 ? "bg-sky-50 text-sky-900" : "bg-wine/[0.06] text-wine/65"}`}>
+          {h.before === 0 ? "Nieuw" : `${h.before + 1}e keer`}
+          {h.lastMood ? ` · ${MOOD_SHORT[h.lastMood]}` : ""}
+        </span>
+      ) : null}
+      {ticket.isMember ? <span className={`${tagCls} bg-gold/15 text-[#7d5c2c]`}>Lid</span> : null}
+      {ticket.seats >= 2 ? <span className={`${tagCls} bg-amber-50 text-amber-900`}>+{ticket.seats - 1}</span> : null}
+      {ticket.dietaryNotes?.trim() ? (
+        <span className={`${tagCls} max-w-[14rem] truncate bg-red-50 text-red-900`} title={ticket.dietaryNotes.trim()}>
+          {ticket.dietaryNotes.trim()}
+        </span>
+      ) : null}
+      {h && h.missed > 0 ? <span className={`${tagCls} bg-red-600 text-white`}>{h.missed}× gemist</span> : null}
+      {h && (h.reported.length > 0 || h.reportedBy.length > 0) ? <span className={`${tagCls} bg-red-100 text-red-900`}>Melding</span> : null}
+      {ticket.cancelledLateAt ? <span className={`${tagCls} bg-red-50 text-red-900`}>Afgezegd</span> : null}
+      {ticket.lifecycleStatus === "transferred" ? <span className={`${tagCls} bg-orange-50 text-orange-900`}>Verplaatst</span> : null}
+      {ticket.noShowAt ? <span className={`${tagCls} bg-red-50 text-red-900`}>Niet gekomen</span> : null}
+    </span>
+  );
+}
+
+function MailLinks({ ticket }: { ticket: EventTicketRow }) {
+  const [preview, setPreview] = useState<EventTicketRow["emails"][number] | null>(null);
+  return (
+    <>
+      {ticket.emails.length === 0 ? (
+        <span className="text-wine/40">-</span>
+      ) : (
+        ticket.emails.map((mail, i) => (
+          <span key={mail.id} className="inline-flex items-center">
+            {i > 0 ? <span className="mx-1 text-wine/25">·</span> : null}
+            <button
+              type="button"
+              onClick={() => setPreview(mail)}
+              title={`${mail.subject} · ${longDateTime.format(new Date(mail.sentAt))}`}
+              className="underline decoration-wine/25 underline-offset-2 transition hover:text-burgundy hover:decoration-burgundy/50"
+            >
+              {mail.kind} {shortDate.format(new Date(mail.sentAt))}
+            </button>
+          </span>
+        ))
+      )}
+      {preview ? (
+        <EmailPreviewDialog logId={preview.id} subject={preview.subject} sentAt={preview.sentAt} to={ticket.email} onClose={() => setPreview(null)} />
+      ) : null}
+    </>
+  );
+}
+
+function GuestDetail({
+  ticket,
+  eventId,
+  targets,
+  onChanged,
+}: {
+  ticket: EventTicketRow;
+  eventId: string;
+  targets: TransferTargetEvent[];
+  onChanged: () => void;
+}) {
+  const state = introState(ticket);
+  return (
+    <div className="border-t border-border-subtle/50 bg-cream/60 px-4 pb-5 pt-3 text-sm sm:pl-[4.25rem]">
+      <p className="text-wine/70">
+        <span className="break-all">{ticket.email}</span>
+        <span className="mx-1.5 text-wine/25">·</span>
+        <span className="font-mono text-xs tracking-wide">{ticket.reservationCode}</span>
+        <span className="mx-1.5 text-wine/25">·</span>
+        {ticket.seats} {ticket.seats === 1 ? "plek" : "plekken"} · {ticket.amountLabel}
+        {ticket.customerId ? (
+          <>
+            <span className="mx-1.5 text-wine/25">·</span>
+            <Link href={adminPath(`/customers/${ticket.customerId}`)} className="font-medium text-burgundy underline-offset-2 hover:underline">
+              Klantprofiel
+            </Link>
+          </>
+        ) : null}
+      </p>
+      <GuestNotes ticket={ticket} />
+      <GuestHistoryChips bookingId={ticket.id} />
+      <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-wine/40">{state.label}</p>
+      <IntroAnswers ticket={ticket} />
+      <p className="mt-3 flex flex-wrap items-center gap-y-1 text-xs text-wine/60">
+        <span className="mr-1.5 text-wine/40">Mails</span>
+        <MailLinks ticket={ticket} />
+      </p>
+      {ticket.lifecycleStatus === "transferred" ? <TransferDestinationBlock ticket={ticket} /> : null}
+      <div className="mt-1">
+        <GuestActions ticket={ticket} eventId={eventId} targets={targets} onChanged={onChanged} layout="card" />
+      </div>
+    </div>
+  );
+}
+
+const ROW_COLS = "grid-cols-[2.5rem_minmax(0,1fr)_1.25rem_1.25rem_1rem] items-center gap-x-3 sm:grid-cols-[2.5rem_minmax(0,1fr)_3rem_8.5rem_3.5rem_3.5rem_1rem]";
+const ROW_GRID = `grid ${ROW_COLS}`;
+
+function GuestRow({
+  ticket,
+  open,
+  onToggle,
+  ...rest
+}: {
+  ticket: EventTicketRow;
+  open: boolean;
+  onToggle: () => void;
+  eventId: string;
+  targets: TransferTargetEvent[];
+  onChanged: () => void;
+}) {
+  const missed = useMissedSundays(ticket.id) > 0;
+  const gone = !isActive(ticket);
+  const last = ticket.emails[ticket.emails.length - 1];
+  const q = questionsDone(ticket);
+  const confirm = ticket.confirmedAt ? "yes" : waitsForConfirm(ticket) ? "wait" : "none";
+  return (
+    <li className={`border-t border-border-subtle/50 first:border-t-0 ${missed ? "bg-red-50/70" : ""}`}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className={`${ROW_GRID} w-full px-4 py-2.5 text-left transition hover:bg-cream/70 ${open ? "bg-cream/60" : ""}`}>
+        <span className={gone ? "opacity-45" : ""}>
+          <GuestAvatar name={guestLabel(ticket)} photoUrl={ticket.photoUrl} size={40} />
+        </span>
+        <span className="min-w-0">
+          <span className={`block truncate font-medium ${gone ? "text-wine/45" : "text-wine"}`}>{guestLabel(ticket)}</span>
+          <span className="mt-0.5 block">
+            <RowTags ticket={ticket} />
+          </span>
+        </span>
+        <span className="hidden text-center text-xs font-semibold tabular-nums text-wine/60 sm:block">
+          {ticket.groupNumber ? `G${ticket.groupNumber}` : <span className="text-wine/25">-</span>}
+        </span>
+        <span className="hidden truncate text-xs text-wine/50 sm:block" title={last?.subject}>
+          {last ? `${last.kind} ${shortDate.format(new Date(last.sentAt))}` : "-"}
+        </span>
+        <span className="flex justify-center">
+          {gone ? null : <Mark state={q === "yes" ? "yes" : q === "half" ? "half" : "no"} title={q === "yes" ? "Vragen ingevuld" : q === "half" ? "Deels ingevuld" : "Vragen open"} />}
+        </span>
+        <span className="flex justify-center">
+          {gone ? null : <Mark state={confirm} title={confirm === "yes" ? "Komt" : confirm === "wait" ? "Nog geen antwoord op Kom je zondag?" : "Nog niet gevraagd"} />}
+        </span>
+        <svg viewBox="0 0 20 20" className={`h-4 w-4 text-wine/35 transition ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+          <path d="M5 8l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open ? <GuestDetail ticket={ticket} {...rest} /> : null}
+    </li>
+  );
+}
 
 export function EventGuestsView({
   event,
@@ -634,111 +568,136 @@ export function EventGuestsView({
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Filter>("alle");
+  const [sort, setSort] = useState<Sort>("naam");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const hist = history ?? {};
 
-  const activeCount = tickets.filter((t) => t.lifecycleStatus === "active").length;
-  const transferredCount = tickets.filter(
-    (t) => t.lifecycleStatus === "transferred",
-  ).length;
+  const tests: Record<Filter, (t: EventTicketRow) => boolean> = {
+    alle: (t) => t.lifecycleStatus === "active",
+    nieuw: (t) => isActive(t) && hist[t.id]?.before === 0,
+    lid: (t) => isActive(t) && t.isMember,
+    vragen: (t) => isActive(t) && questionsDone(t) !== "yes",
+    bevestigd: (t) => isActive(t) && waitsForConfirm(t),
+    afgezegd: (t) => t.lifecycleStatus === "active" && Boolean(t.cancelledLateAt),
+    verplaatst: (t) => t.lifecycleStatus === "transferred",
+  };
+  const FILTERS: Array<{ id: Filter; label: string }> = [
+    { id: "alle", label: "Alle" },
+    { id: "nieuw", label: "Nieuw" },
+    { id: "lid", label: "Lid" },
+    { id: "vragen", label: "Vragen open" },
+    { id: "bevestigd", label: "Niet bevestigd" },
+    { id: "afgezegd", label: "Afgezegd" },
+    { id: "verplaatst", label: "Verplaatst" },
+  ];
+  const count = (f: Filter) => tickets.filter(tests[f]).length;
+  const seats = tickets.filter(isActive).reduce((n, t) => n + t.seats, 0);
 
-  const filteredTickets = useMemo(() => {
+  const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return tickets;
-    return tickets.filter((ticket) => {
-      const haystack = [
-        guestLabel(ticket),
-        ticket.email,
-        ticket.reservationCode,
-        ticket.dietaryNotes ?? "",
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [tickets, search]);
+    const list = tickets.filter((t) =>
+      q
+        ? [guestLabel(t), t.email, t.reservationCode, t.dietaryNotes ?? ""].join(" ").toLowerCase().includes(q)
+        : tests[filter](t),
+    );
+    return list.sort((a, b) =>
+      sort === "geboekt" ? b.createdAt.localeCompare(a.createdAt) : guestLabel(a).localeCompare(guestLabel(b), "nl"),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tickets, search, filter, sort, history]);
 
   const onChanged = () => router.refresh();
 
   return (
-    <GuestHistoryContext.Provider value={history ?? {}}>
-    <div className="space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-wine/60">
-          {activeCount} {activeCount === 1 ? "gast" : "gasten"}
-          {transferredCount > 0 ? ` · ${transferredCount} verplaatst` : ""}
-        </p>
-        <label className="relative w-full sm:max-w-xs">
-          <span className="sr-only">Zoek gasten</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Zoek op naam, e-mail of code…"
-            className="w-full rounded-full border border-border-subtle bg-cream py-2.5 pl-4 pr-4 text-sm text-wine outline-none transition placeholder:text-wine/35 focus:border-burgundy/35 focus:ring-2 focus:ring-burgundy/10"
-          />
-        </label>
-      </div>
-
-      {tickets.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border-subtle bg-beige/40 px-6 py-16 text-center shadow-[0_8px_30px_rgba(43,13,18,0.03)]">
-          <p className="font-serif text-xl text-burgundy">Nog geen gasten</p>
-          <p className="mt-2 text-sm text-wine/60">
-            Zodra iemand een ticket koopt, verschijnt de gast hier automatisch.
-          </p>
-        </div>
-      ) : filteredTickets.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border-subtle bg-beige/40 px-6 py-12 text-center">
-          <p className="font-serif text-lg text-burgundy">Geen resultaten</p>
-          <p className="mt-2 text-sm text-wine/60">
-            Probeer een andere zoekterm.
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="grid gap-4 lg:hidden">
-            {filteredTickets.map((ticket, index) => (
-              <GuestCard
-                key={ticket.id}
-                ticket={ticket}
-                eventId={event.id}
-                targets={transferTargets}
-                onChanged={onChanged}
-                index={index}
-              />
-            ))}
+    <GuestHistoryContext.Provider value={hist}>
+      <div className="space-y-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {FILTERS.map((f) => {
+              const n = count(f.id);
+              if (f.id !== "alle" && n === 0) return null;
+              const on = filter === f.id && !search.trim();
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setFilter(f.id);
+                    setSearch("");
+                  }}
+                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium ring-1 ring-inset transition ${
+                    on ? "bg-burgundy text-cream ring-burgundy" : "bg-cream text-wine/70 ring-border-subtle hover:ring-burgundy/30"
+                  }`}
+                >
+                  {f.label}
+                  <span className={`tabular-nums ${on ? "text-cream" : "font-semibold text-wine"}`}>{n}</span>
+                </button>
+              );
+            })}
+            <span className="ml-1 text-xs text-wine/45 tabular-nums">{seats} plekken</span>
           </div>
-
-          <div className="hidden overflow-hidden rounded-2xl border border-border-subtle/80 bg-beige/50 shadow-[0_12px_40px_rgba(43,13,18,0.05)] lg:block">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border-subtle/80 bg-cream/60 text-xs font-medium uppercase tracking-[0.06em] text-wine/50">
-                    <th className="px-5 py-3.5">Gast</th>
-                    <th className="px-5 py-3.5">Code</th>
-                    <th className="px-5 py-3.5">Plekken</th>
-                    <th className="px-5 py-3.5">Allergieën</th>
-                    <th className="px-5 py-3.5">Status</th>
-                    <th className="px-5 py-3.5"><span className="sr-only">Acties</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredTickets.map((ticket, index) => (
-                    <GuestTableRow
-                      key={ticket.id}
-                      ticket={ticket}
-                      eventId={event.id}
-                      targets={transferTargets}
-                      onChanged={onChanged}
-                      index={index}
-                    />
-                  ))}
-                </tbody>
-              </table>
+          <div className="flex items-center gap-3">
+            <div className="flex rounded-full bg-cream p-0.5 text-xs ring-1 ring-inset ring-border-subtle">
+              {(["naam", "geboekt"] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSort(s)}
+                  className={`rounded-full px-3 py-1.5 font-medium transition ${sort === s ? "bg-beige text-wine shadow-sm" : "text-wine/55 hover:text-wine"}`}
+                >
+                  {s === "naam" ? "Naam" : "Geboekt"}
+                </button>
+              ))}
             </div>
+            <label className="relative w-full sm:w-64">
+              <span className="sr-only">Zoek gasten</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Zoek naam, e-mail of code"
+                className="w-full rounded-full border border-border-subtle bg-cream px-4 py-2 text-sm text-wine outline-none transition placeholder:text-wine/35 focus:border-burgundy/35 focus:ring-2 focus:ring-burgundy/10"
+              />
+            </label>
           </div>
-        </>
-      )}
+        </div>
 
-    </div>
+        {tickets.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border-subtle bg-beige/40 px-6 py-16 text-center">
+            <p className="font-serif text-xl text-burgundy">Nog geen gasten</p>
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-2xl border border-border-subtle/80 bg-beige/50 shadow-[0_12px_40px_rgba(43,13,18,0.05)]">
+            <div className={`hidden ${ROW_COLS} border-b border-border-subtle/70 sm:grid bg-cream/60 px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-wine/40`}>
+              <span />
+              <span>Gast</span>
+              <span className="hidden text-center sm:block">Groep</span>
+              <span className="hidden sm:block">Laatste mail</span>
+              <span className="text-center">Vragen</span>
+              <span className="text-center" title="Antwoord op Kom je zondag?">Komt</span>
+              <span />
+            </div>
+            {shown.length === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-wine/50">Geen gasten</p>
+            ) : (
+              <ul>
+                {shown.map((ticket) => (
+                  <GuestRow
+                    key={ticket.id}
+                    ticket={ticket}
+                    open={openId === ticket.id}
+                    onToggle={() => setOpenId((id) => (id === ticket.id ? null : ticket.id))}
+                    eventId={event.id}
+                    targets={transferTargets}
+                    onChanged={onChanged}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
     </GuestHistoryContext.Provider>
   );
 }

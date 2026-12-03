@@ -45,7 +45,7 @@ export default async function AdminCustomerProfilePage({ params }: PageProps) {
   const [waitlistAnswers, sentEmails, tablemates, history, invitePause, missed] = await Promise.all([
     getCustomerWaitlistAnswers(profile.id, profile.email),
     getCustomerSentEmails(profile.id, profile.email),
-    getCustomerTablemates(profile.id, profile.email),
+    getCustomerTablemates(profile.id),
     loadTableHistory(),
     getInvitePause(profile.email),
     loadMissedSundays(profile.email),

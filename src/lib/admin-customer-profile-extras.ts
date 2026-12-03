@@ -1,14 +1,8 @@
-import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { personConcepts, type SignupConcept } from "@/lib/signup-concept";
 import { getDb } from "@/db/index";
 import { getLoggedEmailsFor, type EmailDeliveryState, type LoggedEmail } from "@/lib/email/email-log";
-import {
-  bookings,
-  customerActivities,
-  customers,
-  events,
-  waitlistSignups,
-} from "@/db/schema";
+import { customerActivities, waitlistSignups } from "@/db/schema";
 import { customerDisplayName } from "@/lib/customers/normalize";
 import { CustomerActivityTypes } from "@/lib/customers/types";
 import {
@@ -186,98 +180,85 @@ export type CustomerTablemate = {
   customerId: string | null;
   name: string;
   email: string;
+  photoUrl: string | null;
   timesTogether: number;
-  lastEventName: string;
+  /** Where they last sat together: "Walsjérôt · groep 3", or the city when that Sunday had no seating yet. */
+  lastWhere: string;
   lastEventAt: string;
 };
 
-/** Same rule as src/lib/venue-visits.ts: a paid, active booking. */
-const visitedBooking = and(
-  eq(bookings.paymentStatus, "paid"),
-  eq(bookings.lifecycleStatus, "active"),
-);
-
 /**
- * Other buyers with a paid, active booking at the same events as this
- * customer. There is no table assignment data, so "same event" is the
- * grouping. Most shared events first.
+ * Who this customer really sat with: on Sundays they came to (no late
+ * cancel, no no-show, already started), the guests in the same group on the
+ * Tafelindeling. A Sunday from before the seating was kept counts everyone
+ * who came that day. Most Sundays together first.
  */
-export async function getCustomerTablemates(
-  customerId: string,
-  email: string,
-): Promise<CustomerTablemate[]> {
-  const db = getDb();
-  const ownEmail = email.trim().toLowerCase();
-  const ownEvents = await db
-    .selectDistinct({ eventId: bookings.eventId })
-    .from(bookings)
-    .where(and(eq(bookings.customerId, customerId), visitedBooking));
-
-  const eventIds = ownEvents.map((e) => e.eventId);
-  if (eventIds.length === 0) return [];
-
-  const rows = await db
-    .select({
-      eventId: events.id,
-      eventName: events.nameNl,
-      startsAt: events.startsAt,
-      customerId: bookings.customerId,
-      bookingEmail: bookings.email,
-      bookingName: bookings.customerName,
-      firstName: customers.firstName,
-      lastName: customers.lastName,
-      customerEmail: customers.email,
-    })
-    .from(bookings)
-    .innerJoin(events, eq(events.id, bookings.eventId))
-    .leftJoin(customers, eq(customers.id, bookings.customerId))
-    .where(
-      and(
-        inArray(bookings.eventId, eventIds),
-        visitedBooking,
-        or(sql`${bookings.customerId} is null`, ne(bookings.customerId, customerId)),
-        sql`lower(${bookings.email}) <> ${ownEmail}`,
-      ),
+export async function getCustomerTablemates(customerId: string): Promise<CustomerTablemate[]> {
+  const rows = (await getDb().execute(sql`
+    with mine as (
+      select b.event_id, b.group_id
+      from bookings b join events e on e.id = b.event_id
+      where b.customer_id = ${customerId} and b.payment_status = 'paid' and b.lifecycle_status = 'active'
+        and b.cancelled_late_at is null and b.no_show_at is null and e.starts_at < now()
     )
-    .orderBy(asc(events.startsAt));
+    select e.id as event_id, e.starts_at, e.city, mine.group_id is not null as grouped,
+      ob.customer_id, ob.email, ob.customer_name, c.first_name, c.last_name, c.email as customer_email, c.photo_url,
+      g.number as group_number, gv.name as venue
+    from mine
+    join events e on e.id = mine.event_id
+    join bookings ob on ob.event_id = mine.event_id and (mine.group_id is null or ob.group_id = mine.group_id)
+    left join customers c on c.id = ob.customer_id
+    left join event_groups g on g.id = ob.group_id
+    left join venues gv on gv.id = g.venue_id
+    where ob.payment_status = 'paid' and ob.lifecycle_status = 'active'
+      and ob.cancelled_late_at is null and ob.no_show_at is null
+      and ob.customer_id is distinct from ${customerId}
+    order by e.starts_at`)) as unknown as Array<{
+    event_id: string;
+    starts_at: Date | string;
+    city: string;
+    grouped: boolean;
+    customer_id: string | null;
+    email: string;
+    customer_name: string | null;
+    first_name: string | null;
+    last_name: string | null;
+    customer_email: string | null;
+    photo_url: string | null;
+    group_number: number | null;
+    venue: string | null;
+  }>;
 
-  const byBuyer = new Map<
-    string,
-    CustomerTablemate & { eventIds: Set<string> }
-  >();
+  const byMate = new Map<string, CustomerTablemate & { eventIds: Set<string> }>();
   for (const row of rows) {
-    const key =
-      row.customerId ?? `email:${row.bookingEmail.trim().toLowerCase()}`;
-    let mate = byBuyer.get(key);
+    const key = row.customer_id ?? `email:${row.email.trim().toLowerCase()}`;
+    let mate = byMate.get(key);
     if (!mate) {
-      const mateEmail = row.customerEmail ?? row.bookingEmail;
-      const bookingName = row.bookingName?.trim();
+      const mateEmail = row.customer_email ?? row.email;
       mate = {
-        customerId: row.customerId,
+        customerId: row.customer_id,
         name:
-          row.firstName || row.lastName
-            ? customerDisplayName(row.firstName, row.lastName, mateEmail)
-            : bookingName || customerDisplayName(null, null, mateEmail),
+          row.first_name || row.last_name
+            ? customerDisplayName(row.first_name, row.last_name, mateEmail)
+            : row.customer_name?.trim() || customerDisplayName(null, null, mateEmail),
         email: mateEmail,
+        photoUrl: row.photo_url,
         timesTogether: 0,
-        lastEventName: row.eventName,
-        lastEventAt: row.startsAt.toISOString(),
+        lastWhere: "",
+        lastEventAt: "",
         eventIds: new Set(),
       };
-      byBuyer.set(key, mate);
+      byMate.set(key, mate);
     }
-    mate.eventIds.add(row.eventId);
-    // Rows are ordered by start time, so the last one seen is the latest.
-    mate.lastEventName = row.eventName;
-    mate.lastEventAt = row.startsAt.toISOString();
+    mate.eventIds.add(row.event_id);
+    // Ordered by start, so the last row is the latest Sunday.
+    mate.lastEventAt = new Date(row.starts_at).toISOString();
+    mate.lastWhere = row.grouped
+      ? [row.venue, row.group_number ? `groep ${row.group_number}` : null].filter(Boolean).join(" · ")
+      : `${row.city} · zelfde zondag`;
   }
 
-  return [...byBuyer.values()]
+  return [...byMate.values()]
     .map(({ eventIds: ids, ...mate }) => ({ ...mate, timesTogether: ids.size }))
-    .sort(
-      (a, b) =>
-        b.timesTogether - a.timesTogether ||
-        b.lastEventAt.localeCompare(a.lastEventAt) ||
-        a.name.localeCompare(b.name, "nl"),
-    );
+    .sort((a, b) => b.timesTogether - a.timesTogether || b.lastEventAt.localeCompare(a.lastEventAt) || a.name.localeCompare(b.name, "nl"));
 }

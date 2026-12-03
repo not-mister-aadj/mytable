@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { GuestAvatar } from "@/components/admin/GuestAvatar";
 import { ConceptBadge } from "@/components/admin/ConceptBadge";
 import { SentEmailsList } from "@/components/admin/EmailPreviewDialog";
 import type {
@@ -119,14 +120,9 @@ export function SentEmailsSection({ emails, to }: { emails: CustomerSentEmail[];
 export function TablematesSection({ mates }: { mates: CustomerTablemate[] }) {
   return (
     <section className="rounded-2xl border border-border-subtle/80 bg-cream/60 p-5">
-      <SectionTitle>Ook aan tafel bij</SectionTitle>
-      <p className="mt-2 text-xs text-wine/50">
-        Zelfde event; tafelindeling wordt nog niet bijgehouden.
-      </p>
+      <SectionTitle>Aan tafel met</SectionTitle>
       {mates.length === 0 ? (
-        <p className="mt-4 text-sm text-wine/60">
-          Nog niemand anders bij dezelfde events.
-        </p>
+        <p className="mt-4 text-sm text-wine/60">Nog niemand</p>
       ) : (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[560px] text-left text-sm">
@@ -134,7 +130,7 @@ export function TablematesSection({ mates }: { mates: CustomerTablemate[] }) {
               <tr className="border-b border-border-subtle/80 text-xs uppercase tracking-[0.06em] text-wine/50">
                 <th className="py-2 pr-4">Naam</th>
                 <th className="py-2 pr-4">Samen</th>
-                <th className="py-2 pr-4">Laatste event</th>
+                <th className="py-2 pr-4">Laatst</th>
                 <th className="py-2">Datum</th>
               </tr>
             </thead>
@@ -145,6 +141,9 @@ export function TablematesSection({ mates }: { mates: CustomerTablemate[] }) {
                   className="border-b border-border-subtle/40 last:border-0"
                 >
                   <td className="py-3 pr-4 font-medium text-wine">
+                    <span className="flex items-center gap-3">
+                    <GuestAvatar name={mate.name} photoUrl={mate.photoUrl} size={32} />
+                    <span className="min-w-0">
                     {mate.customerId ? (
                       <Link
                         href={adminPath(`/customers/${mate.customerId}`)}
@@ -158,9 +157,11 @@ export function TablematesSection({ mates }: { mates: CustomerTablemate[] }) {
                     <span className="block text-xs font-normal text-wine/50">
                       {mate.email}
                     </span>
+                    </span>
+                    </span>
                   </td>
                   <td className="py-3 pr-4 tabular-nums">{mate.timesTogether}x</td>
-                  <td className="py-3 pr-4 text-wine/70">{mate.lastEventName}</td>
+                  <td className="py-3 pr-4 text-wine/70">{mate.lastWhere}</td>
                   <td className="py-3 text-wine/70">
                     {formatDate(mate.lastEventAt)}
                   </td>

@@ -3,6 +3,7 @@ import { bookings, events } from "@/db/schema";
 import { getDb, isDbConfigured } from "@/db/index";
 import { deliverBookingConfirmationEmail } from "@/lib/email/deliver-booking-confirmation";
 import { isEmailConfigured } from "@/lib/email/resend";
+import { getSiteUrl, isLocalDevHost } from "@/lib/admin-url";
 
 export type MissingConfirmationEmailResult = {
   bookingId: string;
@@ -16,6 +17,11 @@ export async function sendMissingBookingConfirmationEmails(): Promise<
   MissingConfirmationEmailResult[]
 > {
   if (!isDbConfigured() || !isEmailConfigured()) {
+    return [];
+  }
+  // On a local site every link is localhost, so the link guard stops these
+  // mails anyway; retrying them on each admin page load only makes it slow.
+  if (isLocalDevHost(new URL(getSiteUrl()).hostname)) {
     return [];
   }
 

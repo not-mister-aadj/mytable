@@ -212,6 +212,7 @@ function SundayCard({ sunday, href }: { sunday: UpcomingSunday; href: string }) 
         </div>
         <span className="text-xs tabular-nums text-wine/70">
           {sunday.seatsSold}/{sunday.capacity}
+          {sunday.cancelledSeats > 0 ? <span className="text-wine/45"> · {sunday.cancelledSeats} afgezegd</span> : null}
         </span>
       </div>
       {sunday.guests > 0 ? (

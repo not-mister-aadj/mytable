@@ -3,6 +3,7 @@ import { BUCKETS, FIRST_MONTH, monthsIn, shiftMonth } from "@/lib/admin/board-da
 import type { BoardData, Bucket, Kpi, Range, Share } from "@/lib/admin/board-data";
 import type { FeedbackOverview } from "@/lib/admin/feedback-overview";
 import { BookedAdsChart } from "./BookedAdsChart";
+import { ChannelTable } from "./ChannelTable";
 import { CsvButton } from "./CsvButton";
 import { FeedbackTab } from "./FeedbackTab";
 import { SnapshotButton } from "./SnapshotButton";
@@ -59,9 +60,12 @@ function Delta({ kpi, good, format, label }: { kpi: Kpi; good: Direction; format
     format === "pct"
       ? `${diff > 0 ? "+" : "−"}${Math.abs(Math.round(diff * 100))} pp`
       : format === "x"
-        ? `${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(1)}×`
-        : kpi.previous > 0
-          ? `${diff > 0 ? "+" : "−"}${Math.abs(Math.round((diff / kpi.previous) * 100))}%`
+        ? `${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(2).replace(".", ",")}×`
+        : kpi.previous > 0 && Math.abs(diff / kpi.previous) > 3
+          ? // From next to nothing a percentage says little: show where it came from.
+            `was ${format === "money" ? euro(kpi.previous) : Math.round(kpi.previous).toLocaleString("nl-NL")}`
+          : kpi.previous > 0
+            ? `${diff > 0 ? "+" : "−"}${Math.abs(Math.round((diff / kpi.previous) * 100))}%`
           : format === "money"
             ? `+${euro(diff)}`
             : `+${Math.round(diff)}`;
@@ -69,6 +73,22 @@ function Delta({ kpi, good, format, label }: { kpi: Kpi; good: Direction; format
     <span className={`text-xs font-semibold ${better ? "text-emerald-700" : "text-red-700"}`}>
       {diff > 0 ? "▲" : "▼"} {text} <span className="font-normal text-wine/45">{label}</span>
     </span>
+  );
+}
+
+/** Ad cost per seat against what a seat brings in: the bar turns red past the ticket price. */
+function CostBar({ cost, price }: { cost: number | null; price: number }) {
+  if (cost === null || price <= 0) return null;
+  const over = cost > price;
+  return (
+    <div className="space-y-1">
+      <span className="block h-1.5 overflow-hidden rounded-full bg-wine/10">
+        <span className={`block h-full rounded-full ${over ? "bg-red-700" : "bg-emerald-600"}`} style={{ width: `${Math.min(100, (cost / price) * 100)}%` }} />
+      </span>
+      <p className="text-xs text-wine/70">
+        {Math.round((cost / price) * 100)}% van een plek ({euro(price, 2)})
+      </p>
+    </div>
   );
 }
 
@@ -729,19 +749,23 @@ function MarketingTab({ data, cmp, when, waitlistHref }: { data: BoardData; cmp:
   const k = data.kpis;
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Stat label={`Plekken geboekt ${when}`} value={String(data.booked.seats.value ?? 0)}>
           <p className="text-xs text-wine/70">{euro(data.booked.revenueCents.value)}</p>
           <Delta kpi={data.booked.seats} good="up" format="count" label={cmp} />
+        </Stat>
+        <Stat label="ROAS" value={k.roas.value === null ? "–" : `${k.roas.value.toFixed(2).replace(".", ",")}×`} tone={k.roas.value !== null && k.roas.value < 1 ? "bad" : undefined}>
+          <p className="text-xs text-wine/70">
+            {euro(data.booked.revenueCents.value)} omzet op {euro(data.booked.spendCents)} ads
+          </p>
+          <Delta kpi={k.roas} good="up" format="x" label={cmp} />
         </Stat>
         <Stat
           label="Advertentiekosten per plek"
           value={euro(data.booked.costPerSeatCents, 2)}
           tone={data.booked.costPerSeatCents !== null && data.booked.costPerSeatCents > data.unit.avgPriceCents ? "bad" : undefined}
         >
-          <p className="text-xs text-wine/70">
-            Uitgegeven {euro(data.booked.spendCents)} · ROAS {k.roas.value === null ? "–" : `${k.roas.value.toFixed(2)}×`}
-          </p>
+          <CostBar cost={data.booked.costPerSeatCents} price={data.unit.avgPriceCents} />
           {data.unit.contributionCents !== null ? <p className="text-xs text-wine/55">Over per plek {euro(data.unit.contributionCents, 2)}</p> : null}
         </Stat>
         <Stat label="Waarde per gast" value={euro(data.unit.ltvCents, 2)}>
@@ -767,42 +791,9 @@ function MarketingTab({ data, cmp, when, waitlistHref }: { data: BoardData; cmp:
       <Panel
         title="Per kanaal"
         className="p-0 [&>div:first-child]:px-4 [&>div:first-child]:pt-4"
-        csv={{ filename: "per-kanaal", rows: [["Kanaal", "Boekingen", "Plekken", "Omzet (€)", "Uitgegeven (€)"], ...data.channels.map((c) => [c.channel, c.bookings, c.seats, c.revenueCents / 100, c.spendCents === null ? null : c.spendCents / 100])] }}
+        csv={{ filename: "per-kanaal", rows: [["Kanaal", "Campagne of mail", "Boekingen", "Plekken", "Omzet (€)", "Uitgegeven (€)"], ...data.channels.map((c) => [c.group, c.name, c.bookings, c.seats, c.revenueCents / 100, c.spendCents === null ? null : c.spendCents / 100])] }}
       >
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-sm">
-            <thead>
-              <tr className={headRow}>
-                <th className={th}>Kanaal</th>
-                <th className={`${th} text-right`}>Plekken</th>
-                <th className={`${th} text-right`}>Omzet</th>
-                <th className={`${th} text-right`}>Uitgegeven</th>
-                <th className={`${th} text-right`}>Per plek</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {data.channels.length === 0 ? (
-                <EmptyRow cols={5} />
-              ) : (
-                data.channels.map((c) => (
-                  <tr key={c.channel}>
-                    <td className="px-4 py-2.5 text-wine">{c.channel}</td>
-                    <td className={td}>{c.seats}</td>
-                    <td className={td}>{euro(c.revenueCents)}</td>
-                    <td className={`${td} text-wine/70`}>{c.spendCents === null ? "–" : euro(c.spendCents)}</td>
-                    <td
-                      className={`${td} ${
-                        c.spendCents !== null && c.seats > 0 && c.spendCents / c.seats > data.unit.avgPriceCents ? "font-semibold text-red-700" : "text-wine"
-                      }`}
-                    >
-                      {c.spendCents === null ? "–" : c.seats > 0 ? euro(c.spendCents / c.seats, 2) : "0 plekken"}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <ChannelTable rows={data.channels} avgPriceCents={data.unit.avgPriceCents} />
       </Panel>
     </div>
   );

@@ -73,7 +73,8 @@ export type Kpi = { value: number | null; previous: number | null };
 export type SalesPoint = { key: string; inRange: boolean; seats: number; revenueCents: number };
 /** How many days before the Sunday its tickets were bought, per month or quarter of the Sunday. */
 export type LeadTimeRow = { key: string; inRange: boolean; tickets: number; min: number; p25: number; median: number; p75: number; max: number };
-export type ChannelRow = { channel: string; bookings: number; seats: number; revenueCents: number; spendCents: number | null };
+/** One campaign or kind of mail; `group` is the channel it belongs to (Meta ads, E-mail, ...), `name` the part within it. */
+export type ChannelRow = { channel: string; group: string; name: string | null; bookings: number; seats: number; revenueCents: number; spendCents: number | null };
 /** One city over the chosen range. */
 export type CityRangeRow = {
   city: string;
@@ -498,12 +499,12 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
     const meta = r.channel === "meta";
     const hit = meta ? spendFor(r.campaign) : undefined;
     // Mail per kind of mail ("E-mail: welkom", see src/lib/email/mail-utm.ts).
-    const label = meta
-      ? `Meta: ${hit?.name ?? r.campaign ?? "onbekende campagne"}`
-      : r.channel === "E-mail" && r.campaign
-        ? `E-mail: ${r.campaign}`
-        : r.channel;
-    const row = channelMap.get(label) ?? { channel: label, bookings: 0, seats: 0, revenueCents: 0, spendCents: meta ? (hit?.spend ?? null) : null };
+    const group = meta ? "Meta ads" : r.channel;
+    // An ad link whose {{campaign.name}} was never filled in, or an id we have no spend for.
+    const campaign = r.campaign && !r.campaign.includes("{{") && !/^\d{6,}$/.test(r.campaign) ? r.campaign : null;
+    const name = meta ? (hit?.name ?? campaign ?? "onbekende campagne") : r.channel === "E-mail" ? (r.campaign ?? "overig") : null;
+    const label = name ? `${meta ? "Meta" : r.channel}: ${name}` : r.channel;
+    const row = channelMap.get(label) ?? { channel: label, group, name, bookings: 0, seats: 0, revenueCents: 0, spendCents: meta ? (hit?.spend ?? null) : null };
     row.bookings += r.bookings;
     row.seats += r.seats;
     row.revenueCents += r.revenue;
@@ -512,7 +513,8 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
   // Campaigns that spent but sold nothing still belong on the list.
   for (const c of campaignSpend) {
     const label = `Meta: ${c.campaign_name}`;
-    if (!channelMap.has(label) && c.spend > 0) channelMap.set(label, { channel: label, bookings: 0, seats: 0, revenueCents: 0, spendCents: c.spend });
+    if (!channelMap.has(label) && c.spend > 0)
+      channelMap.set(label, { channel: label, group: "Meta ads", name: c.campaign_name, bookings: 0, seats: 0, revenueCents: 0, spendCents: c.spend });
   }
   const channels = [...channelMap.values()].sort((a, b) => b.seats - a.seats || (b.spendCents ?? 0) - (a.spendCents ?? 0));
 

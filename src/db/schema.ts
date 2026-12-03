@@ -365,6 +365,8 @@ export const emailLog = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     toEmail: text("to_email").notNull(),
     emailNormalized: text("email_normalized").notNull(),
+    /** Who it went to; filled by a trigger from the address (drizzle/0080). Stays when the address changes. */
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
     subject: text("subject").notNull(),
     /** Sender as given to Resend, e.g. "MyTable <info@mytable.club>" (drizzle/0044). */
     fromEmail: text("from_email"),

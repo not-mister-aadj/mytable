@@ -2,7 +2,6 @@ import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { personConcepts, type SignupConcept } from "@/lib/signup-concept";
 import { getDb } from "@/db/index";
 import { getLoggedEmailsFor, type EmailDeliveryState, type LoggedEmail } from "@/lib/email/email-log";
-import { normalizeEmail } from "@/lib/customers/normalize";
 import {
   bookings,
   customerActivities,
@@ -127,7 +126,7 @@ export async function getCustomerSentEmails(
   customerId: string,
   email: string,
 ): Promise<CustomerSentEmail[]> {
-  const logged = (await getLoggedEmailsFor([email]).catch(() => new Map())).get(normalizeEmail(email)) ?? [];
+  const logged = (await getLoggedEmailsFor([{ email, customerId }]).catch(() => ({ of: () => [] as LoggedEmail[] }))).of({ email, customerId });
   const fromLog: CustomerSentEmail[] = logged.map((mail: LoggedEmail) => ({
     id: mail.id,
     subject: mail.subject,

@@ -96,10 +96,10 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
       coalesce(sum(b.seats) filter (where b.cancelled_late_at is not null), 0)::int as cancelled_seats,
       count(b.id) filter (where b.cancelled_late_at is null and coalesce(nullif(trim(b.intro_ask_me_about), ''), nullif(trim(b.intro_favorite_spot), ''), nullif(trim(b.intro_into_now), '')) is null)::int as questions_open,
       count(b.id) filter (where b.cancelled_late_at is null and exists (
-        select 1 from email_log l where l.email_normalized = lower(trim(b.email))
+        select 1 from email_log l where l.customer_id = b.customer_id
           and l.sent_at > e.starts_at - interval '10 days' and ${LOCATION_SUBJECT_SQL}))::int as location_sent,
       count(b.id) filter (where b.cancelled_late_at is null and exists (
-        select 1 from email_log l where l.email_normalized = lower(trim(b.email))
+        select 1 from email_log l where l.customer_id = b.customer_id
           and l.sent_at > e.starts_at - interval '4 days' and ${SATURDAY_SUBJECT}))::int as saturday_sent,
       (select count(*) from event_notify_signups n where n.event_id = e.id and n.notified_at is null)::int as notify_waiting
     from events e
@@ -137,11 +137,11 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     const ids = sundays.map((s) => `'${s.id}'`).join(",");
     const visited = (await db.execute(sql.raw(`
       with guest as (
-        select distinct b.event_id, lower(trim(b.email)) as email
+        select distinct b.event_id, b.customer_id
         from bookings b
         where b.event_id in (${ids}) and b.payment_status = 'paid' and b.lifecycle_status = 'active' and b.cancelled_late_at is null
       ), past as (
-        select lower(trim(b.email)) as email, coalesce(gv.name, fv.name) as venue
+        select b.customer_id, coalesce(gv.name, fv.name) as venue
         from bookings b
         join events e on e.id = b.event_id
         left join event_groups g on g.id = b.group_id
@@ -155,8 +155,8 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
           and e.experience_type in ('${SUNDAY_SOCIAL_TYPE}', '${JOUW_TAFEL_TYPE}')
           and e.starts_at < now()
       )
-      select guest.event_id, past.venue as name, count(distinct guest.email)::int as guests
-      from guest join past on past.email = guest.email
+      select guest.event_id, past.venue as name, count(distinct guest.customer_id)::int as guests
+      from guest join past on past.customer_id = guest.customer_id
       where past.venue is not null
       group by guest.event_id, past.venue
       order by guests desc, name`))) as unknown as Array<{ event_id: string; name: string; guests: number }>;
@@ -222,7 +222,7 @@ export async function getTodayData(eventHref: (id: string, tab?: string) => stri
     select b.id, b.customer_name as name, b.email, e.city, b.created_at
     from bookings b join events e on e.id = b.event_id
     where b.payment_status = 'pending' and b.created_at > now() - interval '3 days' and e.starts_at > now()
-      and not exists (select 1 from bookings p where lower(p.email) = lower(b.email) and p.payment_status = 'paid' and p.created_at >= b.created_at)
+      and not exists (select 1 from bookings p where p.customer_id = b.customer_id and p.payment_status = 'paid' and p.created_at >= b.created_at)
     order by b.created_at desc limit 5`);
   for (const p of pending) {
     todos.push({

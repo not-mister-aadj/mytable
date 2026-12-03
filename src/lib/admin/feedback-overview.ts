@@ -128,14 +128,14 @@ export async function loadFeedbackOverview(
       g.number as group_number, f.mood, f.venue_mood, f.venue_rating, f.liked, f.disliked, f.highlight, f.improve,
       (select array_agg(split_part(coalesce(tb.customer_name, 'Gast'), ' ', 1)) from jsonb_array_elements_text(coalesce(f.want_to_see, '[]'::jsonb)) w(id) join bookings tb on tb.id::text = w.id) as want_names,
       (select array_agg(w.id) from jsonb_array_elements_text(coalesce(f.want_to_see, '[]'::jsonb)) w(id)) as want_ids,
-      exists (select 1 from email_log l where l.email_normalized = lower(trim(b.email)) and l.sent_at > e.starts_at
+      exists (select 1 from email_log l where l.customer_id = b.customer_id and l.sent_at > e.starts_at
         and (l.subject ilike 'hoe was het vanmiddag%' or l.subject ilike 'how was this afternoon%' or l.subject ilike '%hoe was je middag%' or l.subject ilike '%how was your afternoon%')) as mailed,
-      exists (select 1 from bookings nb join events ne on ne.id = nb.event_id where lower(nb.email) = lower(b.email) and nb.id <> b.id
+      exists (select 1 from bookings nb join events ne on ne.id = nb.event_id where nb.customer_id = b.customer_id and nb.id <> b.id
         and nb.payment_status = 'paid' and ne.starts_at > e.starts_at
         and nb.created_at < e.starts_at + make_interval(days => ${REBOOK_DAYS})) as rebooked,
       (select json_build_object('starts_at', ne.starts_at, 'city', ne.city, 'member', nb.membership_id is not null, 'free', nb.amount_cents = 0, 'early', nb.created_at < e.starts_at)
         from bookings nb join events ne on ne.id = nb.event_id
-        where lower(nb.email) = lower(b.email) and nb.id <> b.id and nb.payment_status = 'paid' and nb.lifecycle_status = 'active' and ne.starts_at > e.starts_at
+        where nb.customer_id = b.customer_id and nb.id <> b.id and nb.payment_status = 'paid' and nb.lifecycle_status = 'active' and ne.starts_at > e.starts_at
         order by ne.starts_at limit 1) as next,
       (select count(*)::int from feedback_reports r where r.booking_id = b.id and ${sql.raw(REAL_REPORT_SQL)}) as reports,
       b.no_show_at is not null as no_show,
@@ -146,7 +146,7 @@ export async function loadFeedbackOverview(
       ${sundayNumberSql(sql`b.email`, sql`e.starts_at`)} as sunday_number
     from bookings b
     join events e on e.id = b.event_id
-    left join customers c on c.email_normalized = lower(trim(b.email))
+    left join customers c on c.id = b.customer_id
     left join booking_feedback f on f.booking_id = b.id
     left join venues fv on fv.id = f.venue_id
     left join event_groups g on g.id = b.group_id

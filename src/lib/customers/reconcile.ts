@@ -1,13 +1,13 @@
-import { eq, isNull, ne, or, sql } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { bookings, customers, waitlistSignups } from "@/db/schema";
 import { getDb, isDbConfigured } from "@/db/index";
 import { recalculateCustomerStats } from "@/lib/customers/stats";
 import { upsertCustomerFromEmail } from "@/lib/customers/upsert";
 
 /**
- * Ensure every booking/waitlist row points at the canonical customer for its email.
- * Only rows without a customer, or linked to a customer with another email, are
- * touched; the booking and signup hooks keep everything else up to date.
+ * Gives every booking/waitlist row without a customer the customer for its
+ * email. A row that has a customer keeps it, even when the addresses differ:
+ * the customer is who it is, and an address can change (changeCustomerEmail).
  */
 export async function reconcileAllCustomers(): Promise<void> {
   if (!isDbConfigured()) return;
@@ -25,12 +25,7 @@ export async function reconcileAllCustomers(): Promise<void> {
     })
     .from(bookings)
     .leftJoin(customers, eq(customers.id, bookings.customerId))
-    .where(
-      or(
-        isNull(customers.id),
-        ne(customers.emailNormalized, sql`lower(trim(${bookings.email}))`),
-      ),
-    );
+    .where(isNull(customers.id));
   for (const booking of bookingRows) {
     const { id: customerId } = await upsertCustomerFromEmail({
       email: booking.email,
@@ -59,12 +54,7 @@ export async function reconcileAllCustomers(): Promise<void> {
     })
     .from(waitlistSignups)
     .leftJoin(customers, eq(customers.id, waitlistSignups.customerId))
-    .where(
-      or(
-        isNull(customers.id),
-        ne(customers.emailNormalized, sql`lower(trim(${waitlistSignups.email}))`),
-      ),
-    );
+    .where(isNull(customers.id));
   for (const row of waitlistRows) {
     const { id: customerId } = await upsertCustomerFromEmail({
       email: row.email,

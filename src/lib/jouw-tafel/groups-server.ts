@@ -226,7 +226,7 @@ export async function loadEventBoard(eventId: string, now = Date.now()): Promise
              b.intro_into_now, b.intro_wine, b.intro_share_consent, b.intro_answered_at::text as intro_answered_at,
              to_char(b.cancelled_late_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as cancelled_late_at, b.cancel_note,
              (select count(*) from bookings p join events pe on pe.id = p.event_id
-               where lower(p.email) = lower(b.email) and p.payment_status = 'paid'
+               where p.customer_id = b.customer_id and p.payment_status = 'paid'
                  and pe.starts_at < ${event.startsAt.toISOString()}::timestamptz)::int as earlier,
              (select u.raw_user_meta_data -> ${QUIZ_METADATA_KEY} from auth.users u
                where lower(u.email) = lower(b.email) limit 1) as quiz

@@ -131,7 +131,7 @@ export async function bookedMatches(email: string, eventId: string, mutual: Map<
   const rows = (await getDb().execute(sql`
     select lower(trim(b.email)) as email, bool_or(coalesce(b.tell_friends, false)) as tell,
       max(coalesce(nullif(trim(c.first_name), ''), split_part(trim(b.customer_name), ' ', 1))) as first_name
-    from bookings b left join customers c on c.email_normalized = lower(trim(b.email))
+    from bookings b left join customers c on c.id = b.customer_id
     where b.event_id = ${eventId}::uuid and b.payment_status = 'paid' and b.lifecycle_status = 'active' and b.cancelled_late_at is null
     group by 1`)) as unknown as Array<{ email: string; tell: boolean; first_name: string | null }>;
   const booked = rows.filter((r) => mine.has(r.email));
@@ -334,8 +334,10 @@ export async function loadPeople(options: { dryRun?: boolean } = {}): Promise<In
   const partsBy = new Map<string, string[]>();
   for (const row of parts) if (!partsBy.has(row.email)) partsBy.set(row.email, cleanDistricts(row.districts) ?? []);
   const manual = (await db.execute(sql`
-    select email_normalized as email, subject, sent_at from email_log
-    where sent_at > now() - interval '60 days' and subject not like '[%'
+    -- Under the address the customer has now: a mail to their old one still counts.
+    select coalesce(c.email_normalized, l.email_normalized) as email, l.subject, l.sent_at from email_log l
+    left join customers c on c.id = l.customer_id
+    where l.sent_at > now() - interval '60 days' and l.subject not like '[%'
   `)) as unknown as Array<{ email: string; subject: string; sent_at: string | Date }>;
   const names = (await db.execute(sql`
     select email_normalized as email, first_name from customers where first_name is not null
@@ -945,7 +947,9 @@ async function mailedRecently(email: string, exceptId: string, now: Date): Promi
     .limit(1);
   if (ours.length > 0) return true;
   const logged = (await db.execute(sql`
-    select subject, from_email from email_log where email_normalized = ${email} and sent_at > ${since.toISOString()}::timestamptz
+    select subject, from_email from email_log
+    where (email_normalized = ${email} or customer_id = (select id from customers where email_normalized = ${email}))
+      and sent_at > ${since.toISOString()}::timestamptz
   `)) as unknown as Array<{ subject: string; from_email: string | null }>;
   return logged.some((m) => emailKind(m.subject) === "Uitnodiging" || (m.from_email ?? "").includes(FROM_ADDRESS));
 }

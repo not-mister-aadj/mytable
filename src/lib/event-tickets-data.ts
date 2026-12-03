@@ -11,7 +11,7 @@ import {
 } from "@/lib/booking-table-language";
 import { formatMoney, reservationCode } from "@/lib/booking-display";
 import { tierForSeats, type BookingTier } from "@/lib/booking-tiers";
-import { normalizeEmail, splitCustomerName } from "@/lib/customers/normalize";
+import { splitCustomerName } from "@/lib/customers/normalize";
 import { getLoggedEmailsFor } from "@/lib/email/email-log";
 import type {
   EventGuestExportRow,
@@ -60,8 +60,8 @@ export async function getEventTicketsData(
     )
     .orderBy(desc(bookings.createdAt));
 
-  const emailsByAddress = await getLoggedEmailsFor(ticketRows.map((b) => b.email)).catch(
-    () => new Map<string, never[]>(),
+  const mailsOf = await getLoggedEmailsFor(ticketRows.map((b) => ({ email: b.email, customerId: b.customerId }))).catch(
+    () => ({ of: () => [] }),
   );
 
   const transferredToIds = [
@@ -147,7 +147,7 @@ export async function getEventTicketsData(
           answeredAt: b.introAnsweredAt?.toISOString() ?? null,
           requestSentAt: b.introRequestSentAt?.toISOString() ?? null,
         },
-        emails: emailsByAddress.get(normalizeEmail(b.email)) ?? [],
+        emails: mailsOf.of({ email: b.email, customerId: b.customerId }),
         transferDestination: destination
           ? {
               eventId: destination.id,

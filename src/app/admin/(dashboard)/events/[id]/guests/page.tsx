@@ -132,7 +132,7 @@ export default async function EventGuestsPage({ params, searchParams }: Props) {
 async function historyFor(eventId: string, startsAt: Date) {
   const history = await loadTableHistory();
   const rows = await getDb()
-    .select({ bookingId: bookings.id, email: bookings.email })
+    .select({ bookingId: bookings.id, email: bookings.email, customerId: bookings.customerId })
     .from(bookings)
     .where(and(eq(bookings.eventId, eventId), eq(bookings.paymentStatus, "paid")));
   return guestHistories(history, eventId, startsAt, rows);

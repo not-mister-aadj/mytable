@@ -112,8 +112,8 @@ export function SundaySaturdayEmail(p: SundaySaturdayEmailProps) {
         {p.member
           ? ""
           : nl
-            ? " Kun je toch niet? Geef je plek dan door aan een vriend, via je tafelpagina."
-            : " Can't make it after all? Pass your seat on to a friend, via your table page."}
+            ? " Kun je toch niet? Onderaan \"Bekijk je tafel\" geef je je plek door aan een vriend."
+            : " Can't make it after all? At the bottom of \"See your table\" you can pass your seat on to a friend."}
       </Text>
 
       <Text style={{ ...emailType.body, margin: "8px 0 0" }}>

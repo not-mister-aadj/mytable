@@ -14,10 +14,10 @@ import {
   saveEventVenueSeatsAction,
   setGroupsFinalAction,
 } from "@/app/admin/(dashboard)/jouw-tafel/[id]/actions";
-import { GuestDrawer, VenuePicksDrawer, languageLabel } from "@/components/admin/BoardDrawers";
+import { GuestDrawer, VenuePicksDrawer } from "@/components/admin/BoardDrawers";
 import { GROUP_TARGET, groupLabel, groupWarning, tableLanguage } from "@/lib/jouw-tafel/groups-logic";
 import type { BoardGuest, EventBoard } from "@/lib/jouw-tafel/groups-server";
-import { GuestHistoryChips, GuestHistoryContext } from "@/components/admin/GuestHistoryChips";
+import { GuestHistoryContext } from "@/components/admin/GuestHistoryChips";
 
 const UNASSIGNED = "unassigned";
 
@@ -73,6 +73,8 @@ export function JouwTafelBoard({
   const [newVenue, setNewVenue] = useState(board.venueChoices[0]?.id ?? "");
   const [openGuest, setOpenGuest] = useState<string | null>(null);
   const [openVenue, setOpenVenue] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "problems" | "intro" | "unassigned">("all");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const { event } = board;
 
   const groupOf = (g: BoardGuest) => (g.bookingId in moved ? moved[g.bookingId] : g.groupId);
@@ -83,6 +85,7 @@ export function JouwTafelBoard({
   const byGroup = (groupId: string | null) => coming.filter((g) => (groupOf(g) ?? null) === groupId);
   const seatsIn = (groupId: string | null) => byGroup(groupId).reduce((n, g) => n + g.seats, 0);
   const unassignedSeats = seatsIn(null);
+  const introOpenCount = coming.filter((g) => !g.intro.shared).length;
 
   function run(action: () => Promise<void>, revert?: () => void) {
     setError(null);
@@ -121,112 +124,126 @@ export function JouwTafelBoard({
     };
   }
 
-  function guestCard(g: BoardGuest) {
-    const current = groupOf(g) ?? UNASSIGNED;
+  /** One line per guest: name, age, and only what stands out. The rest is in the drawer. */
+  function guestRow(g: BoardGuest) {
+    const h = history[g.bookingId];
+    const match = h ? [...new Set([...h.wants, ...h.wantedBy])] : [];
+    const clash = h ? [...new Set([...h.reported, ...h.reportedBy])] : [];
+    const dim = filter === "intro" && g.intro.shared;
     return (
       <li
         key={g.bookingId}
         draggable
         onDragStart={(e) => e.dataTransfer.setData("text/plain", g.bookingId)}
-        className={`cursor-grab rounded-xl border p-3 shadow-[0_1px_3px_rgba(43,13,18,0.05)] active:cursor-grabbing ${
-          (history[g.bookingId]?.missed ?? 0) > 0 ? "border-red-300 bg-red-50" : "border-border-subtle/80 bg-white"
-        }`}
+        className={`flex cursor-grab items-center gap-2 rounded-lg px-2 py-1.5 text-sm active:cursor-grabbing ${
+          (h?.missed ?? 0) > 0 || clash.length ? "bg-red-50" : "hover:bg-cream"
+        } ${dim ? "opacity-40" : ""}`}
       >
         <button
           type="button"
           onClick={() => setOpenGuest(g.bookingId)}
-          className="text-left text-sm font-semibold text-wine underline-offset-4 hover:text-burgundy hover:underline"
+          className="min-w-0 flex-1 truncate text-left text-wine underline-offset-4 hover:text-burgundy hover:underline"
         >
-          {g.name}
-          {g.age !== null ? <span className="font-normal">, {g.age}</span> : null}
-          {g.seats > 1 ? <span className="font-normal text-wine/55"> + {g.plusOneName ?? g.seats - 1}</span> : null}
+          <span className="font-medium">{g.name}</span>
+          {g.age !== null ? <span className="text-wine/55"> {g.age}</span> : null}
+          {g.seats > 1 ? <span className="text-wine/55"> +{g.plusOneName ?? g.seats - 1}</span> : null}
         </button>
-        <GuestHistoryChips bookingId={g.bookingId} />
-        {g.preferredVenueId ? (
-          <p className="mt-1">
-            <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[11px] font-semibold text-wine">
-              Kiest {venueName.get(g.preferredVenueId) ?? "een andere bar"}
-            </span>
-          </p>
-        ) : null}
-        {g.ladies ? (
-          <p className="mt-1">
-            <span className="rounded-full bg-rose/20 px-2 py-0.5 text-[11px] font-semibold text-rose-deep">
-              {g.ladies === "mixed_ok" ? "Ladies only · mixed mag" : "Ladies only"}
-            </span>
-          </p>
-        ) : null}
-        <p className="mt-1 flex flex-wrap gap-1 text-[11px] text-wine/60">
-          <span
-            className={`rounded-full px-2 py-0.5 ${
-              !g.intro.answered ? "bg-amber-50 text-amber-900" : g.intro.shared ? "bg-emerald-50 text-emerald-800" : "bg-cream"
-            }`}
-          >
-            {!g.intro.answered ? "Intro open" : g.intro.shared ? "Intro ✓" : "Intro niet gedeeld"}
-          </span>
-          <span className="rounded-full bg-cream px-2 py-0.5">{g.member ? "Lid" : "Ticket"}</span>
-          {g.firstTime ? <span className="rounded-full bg-cream px-2 py-0.5">Eerste keer</span> : null}
-          {g.agePreference ? (
-            <span className="rounded-full bg-cream px-2 py-0.5">
-              {g.agePreference === "similar" ? "Rond eigen leeftijd" : "Alle leeftijden"}
+        <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
+          {clash.length ? <span className="rounded bg-red-100 px-1.5 font-semibold text-red-900" title={clash.join(", ")}>niet met {clash[0]}</span> : null}
+          {(h?.missed ?? 0) > 0 ? <span className="rounded bg-red-600 px-1.5 font-semibold text-white">{h!.missed}× gemist</span> : null}
+          {match.length ? (
+            <span className="text-rose-deep" title={match.join(", ")}>
+              ♥ {match[0]}
+              {match.length > 1 ? ` +${match.length - 1}` : ""}
             </span>
           ) : null}
-          {g.language ? <span className="rounded-full bg-cream px-2 py-0.5">{languageLabel(g.language)}</span> : null}
-          {g.dietary ? <span className="rounded-full bg-cream px-2 py-0.5">{g.dietary}</span> : null}
-        </p>
-        <select
-          value={current}
-          onChange={(e) => assign(g.bookingId, e.target.value === UNASSIGNED ? null : e.target.value)}
-          className="mt-2 w-full rounded-lg border border-border-subtle bg-cream px-2 py-1 text-xs text-wine"
-          aria-label={`Verplaats ${g.name} naar`}
-        >
-          <option value={UNASSIGNED}>Nog niet ingedeeld</option>
-          {groupOptions.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+          {h && h.before > 0 ? <span className="text-wine/55">{h.before + 1}e keer</span> : null}
+          {g.preferredVenueId ? <span className="text-gold">kiest {venueName.get(g.preferredVenueId) ?? "andere bar"}</span> : null}
+          {g.ladies ? <span className="text-rose-deep">ladies</span> : null}
+          {g.dietary ? <span className="text-wine/55" title={g.dietary}>dieet</span> : null}
+          {!g.intro.shared ? (
+            <span
+              className={`h-2 w-2 rounded-full ${g.intro.answered ? "bg-amber-300" : "bg-amber-500"}`}
+              title={g.intro.answered ? "Intro niet gedeeld" : "Intro open"}
+            />
+          ) : null}
+        </span>
       </li>
     );
   }
 
-  function column(id: string, title: string, seats: number, extra?: React.ReactNode, showTarget = true) {
-    const warning = id === UNASSIGNED ? null : groupWarning(seats);
-    const guests = byGroup(id === UNASSIGNED ? null : id);
-    const ladies = guests.filter((g) => g.ladies).length;
+  /** What a group needs looked at: size, language, or two people here who said "not together". */
+  function groupState(groupId: string) {
+    const guests = byGroup(groupId);
+    const seats = guests.reduce((n, g) => n + g.seats, 0);
+    const warning = groupWarning(seats);
+    const lang = guests.length ? tableLanguage(guests.map((g) => g.language)) : null;
+    const names = new Set(guests.map((g) => g.name.trim().split(/\s+/)[0]));
+    const clash = guests.some((g) => {
+      const h = history[g.bookingId];
+      return h ? [...h.reported, ...h.reportedBy].some((n) => names.has(n.trim().split(/\s+/)[0])) : false;
+    });
+    const ages = guests.map((g) => g.age).filter((a): a is number => a !== null);
+    const introOpen = guests.filter((g) => !g.intro.shared).length;
+    return { guests, seats, warning, lang, clash, ages, introOpen, problem: Boolean(warning || lang?.clash || clash) };
+  }
+
+  function groupCard(groupId: string, number: number, venueLabel: string) {
+    const s = groupState(groupId);
+    const isCollapsed = collapsed[groupId] ?? false;
+    const range = s.ages.length ? (Math.min(...s.ages) === Math.max(...s.ages) ? `${s.ages[0]} jr` : `${Math.min(...s.ages)}–${Math.max(...s.ages)} jr`) : "";
     return (
-      <div
-        key={id}
-        {...dropZone(id)}
-        className={`flex w-60 shrink-0 flex-col rounded-2xl border p-3 transition ${
-          dragOver === id ? "border-burgundy/50 bg-burgundy/5" : "border-border-subtle/80 bg-cream/60"
+      <section
+        key={groupId}
+        {...dropZone(groupId)}
+        className={`rounded-2xl border bg-white p-2 transition ${
+          dragOver === groupId ? "border-burgundy ring-2 ring-burgundy/20" : s.problem ? "border-burgundy/40" : "border-border-subtle/70"
         }`}
       >
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-semibold text-wine">{title}</p>
-          {extra}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => ({ ...c, [groupId]: !isCollapsed }))}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-cream"
+            aria-expanded={!isCollapsed}
+          >
+            <span className="text-wine/40">{isCollapsed ? "▸" : "▾"}</span>
+            <span className="font-semibold text-wine">Groep {number}</span>
+            <span className={s.warning ? "font-semibold text-burgundy" : "text-wine/55"}>
+              {s.seats}/{GROUP_TARGET}
+            </span>
+            <span className="truncate text-wine/55">{range}</span>
+            {s.lang ? <span className={s.lang.clash ? "font-semibold text-burgundy" : "text-wine/55"}>{s.lang.clash ? "NL/EN" : s.lang.language === "en" ? "EN" : "NL"}</span> : null}
+            <span className="flex-1" />
+            {s.warning ? (
+              <span className="shrink-0 rounded-full bg-burgundy/10 px-2 text-[11px] font-semibold text-burgundy">
+                {s.warning === "too_big" ? "te groot" : "te klein"}
+              </span>
+            ) : null}
+            {s.lang?.clash ? <span className="shrink-0 rounded-full bg-burgundy/10 px-2 text-[11px] font-semibold text-burgundy">taal</span> : null}
+            {s.clash ? <span className="shrink-0 rounded-full bg-red-100 px-2 text-[11px] font-semibold text-red-900">niet samen</span> : null}
+            {isCollapsed && s.introOpen ? <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" /> : null}
+          </button>
+          <button
+            type="button"
+            aria-label={`${groupLabel(venueLabel, number)} weghalen`}
+            className="px-1.5 text-sm text-wine/30 hover:text-burgundy"
+            disabled={pending}
+            onClick={() => run(() => removeGroupAction(event.id, groupId))}
+          >
+            ×
+          </button>
         </div>
-        <p className={`mt-0.5 text-xs ${warning ? "font-semibold text-burgundy" : "text-wine/55"}`}>
-          {seats}
-          {showTarget ? ` / ${GROUP_TARGET}` : ""} {seats === 1 ? "persoon" : "personen"}
-          {warning === "too_big" ? " · te groot" : warning === "too_small" ? " · te klein" : ""}
-        </p>
-        {ladies > 0 ? <p className="text-xs font-semibold text-rose-deep">{ladies} ladies only</p> : null}
-        {id !== UNASSIGNED && guests.length > 0 ? (
-          (() => {
-            const lang = tableLanguage(guests.map((g) => g.language));
-            return lang.clash ? (
-              <p className="text-xs font-semibold text-burgundy">⚠ Taal botst</p>
-            ) : (
-              <p className="text-xs text-wine/55">Tafeltaal: {lang.language === "en" ? "Engels" : "Nederlands"}</p>
-            );
-          })()
-        ) : null}
-        <ul className="mt-3 flex min-h-16 flex-col gap-2">{guests.map(guestCard)}</ul>
-      </div>
+        {isCollapsed ? null : s.guests.length ? (
+          <ul className="mt-1">{s.guests.map(guestRow)}</ul>
+        ) : (
+          <p className="px-2 py-3 text-xs text-wine/40">Sleep gasten hierheen</p>
+        )}
+      </section>
     );
   }
+
+  const problemCount = board.groups.filter((g) => groupState(g.id).problem).length;
 
   return (
     <div className="space-y-6">
@@ -320,12 +337,78 @@ export function JouwTafelBoard({
         )}
       </div>
 
-      <div className="flex gap-4 overflow-x-auto pb-4">
-        {column(UNASSIGNED, "Nog niet ingedeeld", unassignedSeats, undefined, false)}
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-border-subtle/70 bg-white/95 px-4 py-2.5 text-sm shadow-sm backdrop-blur">
+        <span className="font-semibold text-wine">{coming.reduce((n, g) => n + g.seats, 0)} gasten</span>
+        <span className="text-wine/40">·</span>
+        <span className="text-wine/70">{board.groups.length} groepen</span>
+        <span className="flex-1" />
+        {(
+          [
+            ["all", "Alles", 0],
+            ["problems", `${problemCount} let op`, problemCount],
+            ["intro", `${introOpenCount} intro open`, introOpenCount],
+            ["unassigned", `${unassignedSeats} niet ingedeeld`, unassignedSeats],
+          ] as const
+        ).map(([key, label, count]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setFilter(key)}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              filter === key
+                ? "bg-wine text-cream"
+                : key === "all"
+                  ? "bg-cream text-wine/70"
+                  : count
+                    ? key === "intro"
+                      ? "bg-amber-50 text-amber-900"
+                      : "bg-burgundy/10 text-burgundy"
+                    : "bg-cream text-wine/40"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="rounded-full border border-border-subtle px-3 py-1 text-xs text-wine/70"
+          onClick={() => setCollapsed(Object.fromEntries(board.groups.filter((g) => !groupState(g.id).problem).map((g) => [g.id, true])))}
+        >
+          Klap goede groepen in
+        </button>
+        <button type="button" className="rounded-full border border-border-subtle px-3 py-1 text-xs text-wine/70" onClick={() => setCollapsed({})}>
+          Alles open
+        </button>
+      </div>
+
+      {filter === "all" || filter === "unassigned" || filter === "intro" ? (
+        <section
+          {...dropZone(UNASSIGNED)}
+          className={`rounded-2xl border border-dashed p-3 transition ${
+            dragOver === UNASSIGNED ? "border-burgundy bg-burgundy/5" : "border-wine/25 bg-white/60"
+          } ${unassignedSeats === 0 && filter !== "unassigned" ? "py-2" : ""}`}
+        >
+          <p className="px-2 text-sm font-semibold text-wine">
+            Nog niet ingedeeld <span className="font-normal text-wine/55">· {unassignedSeats}</span>
+          </p>
+          {byGroup(null).length ? (
+            <ul className="mt-1 grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{byGroup(null).map(guestRow)}</ul>
+          ) : null}
+        </section>
+      ) : null}
+
+      <div className="space-y-4 pb-4">
         {board.venues.map((venue) => {
-          const groups = board.groups.filter((g) => g.venueId === venue.id);
+          const groups = board.groups
+            .filter((g) => g.venueId === venue.id)
+            .filter((g) => {
+              if (filter === "unassigned") return false;
+              if (filter === "problems") return groupState(g.id).problem;
+              if (filter === "intro") return groupState(g.id).introOpen > 0;
+              return true;
+            });
           return (
-            <section key={venue.id} className="shrink-0 rounded-3xl border border-border-subtle/60 p-3">
+            <section key={venue.id} className="rounded-3xl border border-border-subtle/60 p-3">
               <div className="mb-3 flex items-center justify-between gap-3 px-1">
                 <div>
                   <p className="font-serif text-lg text-burgundy">{venue.name}</p>
@@ -380,23 +463,8 @@ export function JouwTafelBoard({
                   </button>
                 </div>
               </div>
-              <div className="flex gap-3">
-                {groups.map((g) =>
-                  column(
-                    g.id,
-                    groupLabel(venue.name, g.number),
-                    seatsIn(g.id),
-                    <button
-                      type="button"
-                      aria-label={`${groupLabel(venue.name, g.number)} weghalen`}
-                      className="text-sm text-wine/40 hover:text-burgundy"
-                      disabled={pending}
-                      onClick={() => run(() => removeGroupAction(event.id, g.id))}
-                    >
-                      ×
-                    </button>,
-                  ),
-                )}
+              <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {groups.map((g) => groupCard(g.id, g.number, venue.name))}
               </div>
             </section>
           );
@@ -453,6 +521,11 @@ export function JouwTafelBoard({
           return groupOptions.find((o) => o.id === id)?.label ?? null;
         })()}
         tablePageHref={openGuest ? (tablePages[openGuest] ?? null) : null}
+        move={(() => {
+          const g = coming.find((x) => x.bookingId === openGuest);
+          if (!g) return null;
+          return { value: groupOf(g) ?? null, options: groupOptions, onChange: (groupId: string | null) => assign(g.bookingId, groupId) };
+        })()}
         onClose={() => setOpenGuest(null)}
       />
       <VenuePicksDrawer

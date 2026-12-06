@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { saveVenuePicksAction } from "@/app/admin/(dashboard)/jouw-tafel/[id]/actions";
+import { GuestHistoryChips } from "@/components/admin/GuestHistoryChips";
 import type { BoardGuest } from "@/lib/jouw-tafel/groups-server";
 import { MAX_PICKS, PICK_KINDS, PICK_KIND_LABEL, emptyPick, type VenuePick } from "@/lib/venue-picks";
 
@@ -87,10 +88,12 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
 }
 
 /** Everything a guest told us, for the seating. */
-export function GuestDrawer({ guest, groupLabel, tablePageHref, onClose }: {
+export function GuestDrawer({ guest, groupLabel, tablePageHref, move = null, onClose }: {
   guest: BoardGuest | null;
   groupLabel: string | null;
   tablePageHref: string | null;
+  /** The group picker, for a guest who is coming. */
+  move?: { value: string | null; options: { id: string; label: string }[]; onChange: (groupId: string | null) => void } | null;
   onClose: () => void;
 }) {
   const g = guest;
@@ -100,6 +103,24 @@ export function GuestDrawer({ guest, groupLabel, tablePageHref, onClose }: {
     <Drawer open={Boolean(g)} onClose={onClose} eyebrow={groupLabel ?? "Nog niet ingedeeld"} title={g ? g.name + (g.seats > 1 ? ` + ${g.seats - 1}` : "") : ""}>
       {g && intro ? (
         <div className="space-y-6">
+          <GuestHistoryChips bookingId={g.bookingId} />
+          {move ? (
+            <label className="block text-sm">
+              <span className="text-xs font-semibold uppercase tracking-[0.1em] text-gold">Groep</span>
+              <select
+                value={move.value ?? ""}
+                onChange={(e) => move.onChange(e.target.value || null)}
+                className="mt-2 w-full rounded-xl border border-border-subtle bg-cream px-3 py-2 text-sm text-wine"
+              >
+                <option value="">Nog niet ingedeeld</option>
+                {move.options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <section>
             <p className="text-xs font-semibold uppercase tracking-[0.1em] text-gold">Intro</p>
             <p

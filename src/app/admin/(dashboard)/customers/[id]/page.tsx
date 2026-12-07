@@ -18,6 +18,8 @@ import { upcomingDeclines } from "@/lib/invites/declines";
 import { getInvitePause } from "@/lib/invites/pause";
 import { MissedSundaysPanel } from "@/components/admin/MissedSundaysPanel";
 import { loadMissedSundays } from "@/lib/missed-sundays/server";
+import { GuestScorePanel } from "@/components/admin/GuestScorePanel";
+import { loadGuestScores, scoreFor } from "@/lib/guest-score/server";
 import { captureServerEvent } from "@/lib/posthog/server";
 import { PostHogEvents } from "@/lib/posthog/events";
 
@@ -42,13 +44,17 @@ export default async function AdminCustomerProfilePage({ params }: PageProps) {
     notFound();
   }
 
-  const [waitlistAnswers, sentEmails, tablemates, history, invitePause, missed] = await Promise.all([
+  const [waitlistAnswers, sentEmails, tablemates, history, invitePause, missed, scores] = await Promise.all([
     getCustomerWaitlistAnswers(profile.id, profile.email),
     getCustomerSentEmails(profile.id, profile.email),
     getCustomerTablemates(profile.id),
     loadTableHistory(),
     getInvitePause(profile.email),
     loadMissedSundays(profile.email),
+    loadGuestScores().catch((error: unknown) => {
+      console.error("[customer] guest scores failed:", error);
+      return null;
+    }),
   ]);
   const followed = (await citiesForEmail(profile.email)).filter((c) => invitePause.cityPrefs[c] !== "none");
   const declines = await upcomingDeclines(profile.email, followed);
@@ -78,6 +84,7 @@ export default async function AdminCustomerProfilePage({ params }: PageProps) {
             email={profile.email}
             rows={declines.map((d) => ({ eventId: d.eventId, city: d.city, startsAt: d.startsAt.toISOString(), declined: d.declined ? { source: d.declined.source } : null }))}
           />
+          {scores ? <GuestScorePanel score={scoreFor(scores, profile.id, profile.email)} eventCity={scores.eventCity} /> : null}
           <MissedSundaysPanel customerId={profile.id} rows={missed.rows} />
           <TableHistoryPanel history={history} email={profile.email} customerId={profile.id} />
         </>

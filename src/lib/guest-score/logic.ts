@@ -119,8 +119,10 @@ export function computeGuestScores(bookings: readonly ScoreBooking[], reports: r
   for (const r of reports) {
     const reporter = byId.get(r.reporterBookingId)?.person ?? r.reporterBookingId;
     for (const id of new Set(r.about)) {
-      const person = byId.get(id)?.person;
-      if (!person || person === reporter) continue;
+      const about = byId.get(id);
+      // A melding about someone who did not come is about the empty chair, not about them.
+      if (!about || !about.came || about.person === reporter) continue;
+      const person = about.person;
       const list = reporters.get(person) ?? [];
       if (!list.includes(reporter)) list.push(reporter);
       reporters.set(person, list);

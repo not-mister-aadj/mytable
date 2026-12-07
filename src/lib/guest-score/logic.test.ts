@@ -80,6 +80,11 @@ test("a melding: the first is a flag, the second reporter costs points", () => {
   assert.equal(two.get("dirk")!.score, 968);
 });
 
+test("a melding about a no-show does not count", () => {
+  const scores = computeGuestScores([at("anna"), at("dirk", { came: false })], [{ reporterBookingId: "anna-1", about: ["dirk-1"] }]);
+  assert.equal(scores.get("dirk")?.reports ?? 0, 0);
+});
+
 test("an anchor needs a high score and enough raters", () => {
   assert.ok(isAnchor({ score: 1120, raters: 6 }));
   assert.ok(!isAnchor({ score: 1120, raters: 3 }));

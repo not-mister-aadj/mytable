@@ -43,3 +43,8 @@ export function customerStatusPillClass(status: CustomerStatusKey): string {
       return "bg-cream text-wine/70 ring-border-subtle";
   }
 }
+
+/** The admin label: "1e keer", "2e keer", ... for who paid, else the status. */
+export function customerTimesLabel(status: CustomerStatusKey, paidBookingsCount: number): string {
+  return paidBookingsCount > 0 ? `${paidBookingsCount}e keer` : customerStatusLabel(status);
+}

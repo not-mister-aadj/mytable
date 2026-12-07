@@ -94,7 +94,7 @@ function sortValue(row: AdminCustomerListRow, key: SortKey): string | number | n
     case "lastBookingAt":
       return row.lastBookingAt ? new Date(row.lastBookingAt).getTime() : null;
     case "status":
-      return row.statusLabel.toLowerCase();
+      return row.paidBookingsCount > 0 ? row.paidBookingsCount : row.statusLabel.toLowerCase();
   }
 }
 

@@ -210,42 +210,70 @@ function fromFeedback(href: string, content: string): string {
 
 type Step = "mood" | "venue" | "liked" | "improve" | "want";
 
-/** One question per screen: which ones depend on the first answer. Who
- * they'd like to see again comes right after, before anyone drops off. */
-function stepsFor(mood: Mood | null, hasMates: boolean): Step[] {
+/** One question per screen. Who they'd like to see again comes first, before
+ * anyone drops off; when the mood came first (tapped in the mail) it stays
+ * the first step and "want" follows, except after "Niet leuk": then first
+ * what could be better (7 Dec 2026). */
+function stepsFor(mood: Mood | null, hasMates: boolean, moodFirst: boolean): Step[] {
   const okish = mood === "great" || mood === "good";
-  return [
-    "mood",
-    ...(mood && mood !== "bad" && hasMates ? (["want"] as const) : []),
-    "venue",
-    ...(okish ? (["liked"] as const) : []),
-    ...(mood && mood !== "great" ? (["improve"] as const) : []),
-  ];
+  const want: Step[] = hasMates ? ["want"] : [];
+  const reasons: Step[] = [...(okish ? (["liked"] as const) : []), ...(mood && mood !== "great" ? (["improve"] as const) : [])];
+  if (moodFirst) return mood === "bad" ? ["mood", "improve", ...want, "venue"] : ["mood", ...want, "venue", ...reasons];
+  return [...want, "mood", "venue", ...reasons];
 }
 
-export function FeedbackForm({ page, token, mailAnswer = null }: { page: FeedbackPage; token: string; /** The answer tapped in the mail. */ mailAnswer?: Mood | null }) {
+export function FeedbackForm({
+  page,
+  token,
+  mailAnswer = null,
+  mailPick = null,
+}: {
+  page: FeedbackPage;
+  token: string;
+  /** The answer tapped in the mail. */
+  mailAnswer?: Mood | null;
+  /** A tablemate's name tapped in the mail (their booking id). */
+  mailPick?: string | null;
+}) {
   const t = COPY[page.locale];
   const venue = page.venueName ?? page.city;
   // A tap in the mail is the first answer, unless they answered before.
-  const fromMail = !page.saved.completed && !page.saved.mood ? mailAnswer : null;
-  const [state, setState] = useState<FeedbackState>(() => (fromMail ? { ...page.saved, mood: fromMail } : page.saved));
+  // The last tap in a mail counts, also over an earlier answer.
+  const fromMail = !page.saved.completed && mailAnswer !== page.saved.mood ? mailAnswer : null;
+  // A name tapped in the mail: one of their tablemates, added to who they picked.
+  const pickFromMail = !page.saved.completed && mailPick && page.tablemates.some((m) => m.bookingId === mailPick) && !page.saved.wantToSee.includes(mailPick) ? mailPick : null;
+  const [state, setState] = useState<FeedbackState>(() => ({
+    ...page.saved,
+    ...(fromMail ? { mood: fromMail } : {}),
+    ...(pickFromMail ? { wantToSee: [...page.saved.wantToSee, pickFromMail] } : {}),
+  }));
+  // The order is set once: mood first when it came from the mail or an earlier visit.
+  const [moodFirst] = useState(() => Boolean(fromMail ?? page.saved.mood));
   // Back on the page after finishing (for instance as a new member): the last screen.
   const [sent, setSent] = useState(page.saved.completed);
   // Came through an answer in the mail: on with the next question.
-  const [step, setStep] = useState(mailAnswer && !page.saved.completed ? 1 : 0);
+  const [step, setStep] = useState(() => {
+    if (page.saved.completed) return 0;
+    if (fromMail) return 1;
+    if (mailPick) return Math.max(0, stepsFor(page.saved.mood, page.tablemates.length > 0, Boolean(page.saved.mood)).indexOf("want"));
+    return 0;
+  });
   const [error, setError] = useState(false);
   const [pending, start] = useTransition();
   // Saved from the browser, not when the link is fetched: a mail scanner
   // that opens the link leaves no answer behind.
   const savedFromMail = useRef(false);
   useEffect(() => {
-    if (!fromMail || savedFromMail.current) return;
+    if ((!fromMail && !pickFromMail) || savedFromMail.current) return;
     savedFromMail.current = true;
     start(async () => {
-      const r = await saveFeedbackAction(token, { mood: fromMail });
+      const r = await saveFeedbackAction(token, {
+        ...(fromMail ? { mood: fromMail } : {}),
+        ...(pickFromMail ? { wantToSee: [...page.saved.wantToSee, pickFromMail] } : {}),
+      });
       setError(!r.ok);
     });
-  }, [fromMail, token]);
+  }, [fromMail, pickFromMail, token, page.saved.wantToSee]);
   const likedOrder = useMemo(() => orderFor(LIKED_REASONS, page.bookingId), [page.bookingId]);
   const dislikedOrder = useMemo(() => orderFor(DISLIKED_REASONS, page.bookingId), [page.bookingId]);
 
@@ -259,7 +287,7 @@ export function FeedbackForm({ page, token, mailAnswer = null }: { page: Feedbac
 
   const okish = state.mood === "great" || state.mood === "good";
   const hasMates = page.tablemates.length > 0;
-  const steps = stepsFor(state.mood, hasMates);
+  const steps = stepsFor(state.mood, hasMates, moodFirst);
   const current = steps[Math.min(step, steps.length - 1)]!;
   const last = step >= steps.length - 1;
 

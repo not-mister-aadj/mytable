@@ -3,7 +3,6 @@ import {
   ambassadorsPath,
   blogPath,
   blogPostPath,
-  jouwTafelMembershipPath,
   localePath,
   privacyPath,
   sundayTableLocationPath,
@@ -94,8 +93,8 @@ function pair(input: {
 }
 
 /** Only what should rank (SEO clean-up, 29 Nov 2026): home, Sunday Social and
- * its live cities, the coming dates, agenda, membership, the blog posts that
- * fit, and the legal pages. Retired pages redirect (src/lib/seo/retired.ts). */
+ * its live cities, the coming dates, agenda, the blog posts that fit, and
+ * the legal pages. Not the membership page: it is noindex (7 Dec 2026). Retired pages redirect (src/lib/seo/retired.ts). */
 export async function collectSitemapUrls(): Promise<SitemapUrl[]> {
   getSeoSiteUrl();
   const now = new Date();
@@ -133,13 +132,6 @@ export async function collectSitemapUrls(): Promise<SitemapUrl[]> {
       enPath: agendaPath("en"),
       changefreq: "daily",
       priority: 0.9,
-      lastmod: now,
-    }),
-    ...pair({
-      nlPath: jouwTafelMembershipPath("nl"),
-      enPath: jouwTafelMembershipPath("en"),
-      changefreq: "monthly",
-      priority: 0.7,
       lastmod: now,
     }),
     ...pair({

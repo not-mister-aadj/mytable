@@ -66,7 +66,10 @@ export async function middleware(request: NextRequest) {
   }
 
   if (isAdminHost(hostname)) {
-    return handleAdminSubdomain(request);
+    // The dashboard never belongs in Google (7 Dec 2026).
+    const response = await handleAdminSubdomain(request);
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return response;
   }
 
   // Admin lives only on dashboard.mytable.club — never on www. Serve a

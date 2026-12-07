@@ -16,7 +16,7 @@ import {
   normalizeEmail,
 } from "@/lib/customers/normalize";
 import {
-  customerStatusLabel,
+  customerTimesLabel,
   resolveCustomerStatus,
 } from "@/lib/customers/status";
 import { reconcileAllCustomers } from "@/lib/customers/reconcile";
@@ -165,7 +165,7 @@ function mapCustomerRow(
     waitlistLanguage: answers.waitlistLanguage,
     ticketBudget: answers.ticketBudget,
     status,
-    statusLabel: customerStatusLabel(status),
+    statusLabel: customerTimesLabel(status, row.paidBookingsCount),
   };
 }
 
@@ -378,7 +378,7 @@ export async function getAdminCustomerProfile(
     totalSpentCents: row.totalSpentCents,
     totalSeatsBooked: row.totalSeatsBooked,
     status,
-    statusLabel: customerStatusLabel(status),
+    statusLabel: customerTimesLabel(status, row.paidBookingsCount),
     bookings: bookingRows.map(({ booking, event }) => ({
       id: booking.id,
       eventName: event.nameNl,

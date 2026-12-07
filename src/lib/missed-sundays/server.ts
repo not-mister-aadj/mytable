@@ -248,7 +248,7 @@ export async function missCountsByEmail(): Promise<Map<string, { noShows: number
       count(*) filter (where b.no_show_at is not null)::int as no_shows,
       count(*) filter (where b.no_show_at is null and b.cancelled_late_at >= ${sql.raw(MISS_CANCEL_FROM_SQL)})::int as late_cancels
     from bookings b join events e on e.id = b.event_id
-    where b.no_show_at is not null or b.cancelled_late_at is not null
+    where (b.no_show_at is not null or b.cancelled_late_at is not null) and b.miss_waived_at is null
     group by 1`)) as unknown as Array<{ email: string; no_shows: number; late_cancels: number }>;
   return new Map(rows.map((r) => [r.email, { noShows: r.no_shows, lateCancels: r.late_cancels }]));
 }

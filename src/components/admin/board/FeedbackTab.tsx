@@ -3,7 +3,7 @@ import { adminPath } from "@/lib/admin-url";
 import { GuestAvatar } from "@/components/admin/GuestAvatar";
 import { sundayNumberLabel } from "@/lib/admin/sunday-number-label";
 import { SPEND_LABELS } from "@/lib/feedback-reasons";
-import { avgSpend, avgStars, nps, type FeedbackListRow, type FeedbackOverview, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
+import { avgSpend, avgStars, nps, type FeedbackListRow, type FeedbackReportItem, type FeedbackOverview, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
 
 /** Cijfers, tab Feedback: how we score after a Sunday in the chosen range:
  * in total, per city, per bar, and every answer. */
@@ -229,6 +229,33 @@ function SundayAnswers({ rows }: { rows: FeedbackListRow[] }) {
   );
 }
 
+function ReportBlock({ m, name }: { m: FeedbackReportItem; name: string }) {
+  return (
+    <div className={`rounded-lg border-l-4 bg-cream px-4 py-3 ${m.withdrawnAt ? "border-wine/20 opacity-60" : "border-red-600"}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+        <p className="text-wine">
+          <span className="text-xs font-semibold uppercase tracking-[0.06em] text-red-800">Melding over </span>
+          <span className="font-semibold">{m.about.join(", ")}</span>
+        </p>
+        <p className="text-xs text-wine/50">
+          {filledLabel(m.createdAt)}
+          {m.withdrawnAt ? ` · ingetrokken ${dayLabel(m.withdrawnAt)}` : ""}
+        </p>
+      </div>
+      <p className="mt-2 whitespace-pre-wrap leading-relaxed text-wine">{m.body}</p>
+      <p className="mt-2 text-xs">
+        {m.contactOk ? (
+          <a href={`mailto:${m.email}`} className="font-semibold text-burgundy hover:underline">
+            Mail {name.split(" ")[0]}
+          </a>
+        ) : (
+          <span className="text-wine/50">geen contact</span>
+        )}
+      </p>
+    </div>
+  );
+}
+
 function Chips({ items }: { items: string[] }) {
   return (
     <span className="flex flex-wrap gap-1.5">
@@ -267,6 +294,7 @@ function AnswerCard({ r }: { r: FeedbackListRow }) {
           </p>
         </div>
 
+        {r.mood || r.venueRating || r.venueMood || r.spend || r.wants.length ? (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-wine/80">
           <Mood mood={r.mood} />
           {r.venueRating ? <Stars n={r.venueRating} /> : r.venueMood ? <Mood mood={r.venueMood} venue /> : null}
@@ -283,6 +311,7 @@ function AnswerCard({ r }: { r: FeedbackListRow }) {
             </span>
           ) : null}
         </div>
+        ) : null}
 
         {hasLiked ? (
           <div className="grid gap-1.5 sm:grid-cols-[4.5rem_1fr]">
@@ -303,6 +332,10 @@ function AnswerCard({ r }: { r: FeedbackListRow }) {
             </div>
           </div>
         ) : null}
+
+        {r.reports.map((m) => (
+          <ReportBlock key={m.createdAt} m={m} name={r.name} />
+        ))}
 
         {r.next ? (
           <p className="text-wine/70">

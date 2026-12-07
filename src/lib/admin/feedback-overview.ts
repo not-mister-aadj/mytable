@@ -65,11 +65,23 @@ export type FeedbackListRow = {
   highlight: string | null;
   improve: string | null;
   reported: boolean;
+  /** What they reported about others at this Sunday, oldest first. */
+  reports: FeedbackReportItem[];
   /** When they finished the form; when they started it if not finished. */
   filledAt: string | null;
   /** Started but not finished. */
   filledPartly: boolean;
   next: NextBooking | null;
+};
+
+export type FeedbackReportItem = {
+  /** Guests by name, the bar, "iemand anders" with their note. */
+  about: string[];
+  body: string;
+  contactOk: boolean;
+  email: string;
+  createdAt: string;
+  withdrawnAt: string | null;
 };
 
 /** Their first booking for a later Sunday, and how it came about. */
@@ -107,6 +119,7 @@ type VisitRow = {
   rebooked: boolean;
   next: { starts_at: string; city: string; member: boolean; free: boolean; early: boolean } | null;
   reports: number;
+  report_items: { about: string[] | null; venue: boolean; other: boolean; other_note: string | null; body: string; contact_ok: boolean; created_at: string; withdrawn_at: string | null }[] | null;
   no_show: boolean;
   late_cancel: boolean;
   filled_started: Date | null;
@@ -143,6 +156,11 @@ export async function loadFeedbackOverview(
         where nb.customer_id = b.customer_id and nb.id <> b.id and nb.payment_status = 'paid' and nb.lifecycle_status = 'active' and ne.starts_at > e.starts_at
         order by ne.starts_at limit 1) as next,
       (select count(*)::int from feedback_reports r where r.booking_id = b.id and ${sql.raw(REAL_REPORT_SQL)}) as reports,
+      (select json_agg(json_build_object(
+          'about', (select array_agg(coalesce(nullif(trim(ab.customer_name), ''), ab.email)) from jsonb_array_elements_text(r.about) a(id) join bookings ab on ab.id::text = a.id),
+          'venue', r.about_venue, 'other', r.about_other, 'other_note', r.about_other_note, 'body', r.body,
+          'contact_ok', r.contact_ok, 'created_at', r.created_at, 'withdrawn_at', r.withdrawn_at) order by r.created_at)
+        from feedback_reports r where r.booking_id = b.id and (jsonb_array_length(r.about) > 0 or r.about_venue or r.about_other)) as report_items,
       b.no_show_at is not null as no_show,
       b.cancelled_late_at is not null as late_cancel,
       f.created_at as filled_started,
@@ -245,6 +263,18 @@ export async function loadFeedbackOverview(
         highlight: r.highlight,
         improve: r.improve,
         reported: r.reports > 0,
+        reports: (r.report_items ?? []).map((x) => ({
+          about: [
+            ...(x.about ?? []),
+            ...(x.venue ? [r.venue ?? "de bar"] : []),
+            ...(x.other ? [x.other_note ? `iemand anders: ${x.other_note}` : "iemand anders"] : []),
+          ],
+          body: x.body,
+          contactOk: x.contact_ok,
+          email: r.email,
+          createdAt: new Date(x.created_at).toISOString(),
+          withdrawnAt: x.withdrawn_at ? new Date(x.withdrawn_at).toISOString() : null,
+        })),
         filledAt: r.filled_done ? new Date(r.filled_done).toISOString() : r.filled_started ? new Date(r.filled_started).toISOString() : null,
         filledPartly: !r.filled_done && Boolean(r.filled_started),
         next: r.next

@@ -4,6 +4,8 @@
  * "YYYY-MM-DD" (Amsterdam calendar days) throughout.
  */
 
+import { isPublicHoliday } from "@/lib/dutch-holidays";
+
 /** How far ahead tables are created: 10 weeks, so every city always has
  * its next two dates (JOUW_TAFEL_DATES_PER_CITY), also when a series starts
  * a few weeks from now. */
@@ -44,11 +46,19 @@ export function isPaused(date: string, pauses: readonly SeriesPause[]): boolean 
   return pauses.some((p) => date >= p.startsOn && date <= p.endsOn);
 }
 
+/** A Sunday the rotation uses: not in a pause and not a public holiday. */
+export function isOpenSunday(date: string, pauses: readonly SeriesPause[] = []): boolean {
+  return !isPaused(date, pauses) && !isPublicHoliday(date);
+}
+
 /**
  * The dates a series should have a table on, from `from` up to and
- * including `to`: every `intervalWeeks` from its first date. A date in a
- * pause or removed by an admin is left out, but the rhythm runs on, so the
- * series keeps its own weeks after a break. Nothing for an inactive series.
+ * including `to`: every `intervalWeeks`-th open Sunday from its first date.
+ * A Sunday in a pause or on a public holiday does not count, so the series
+ * moves a week later and so does every city after it: with all cities one
+ * week apart and the interval equal to the number of cities, every Sunday
+ * has exactly one city (rotation since 7 Dec 2026). A date an admin removed still
+ * counts, it just gets no table. Nothing for an inactive series.
  */
 export function seriesDates(
   series: SeriesRhythm,
@@ -57,20 +67,13 @@ export function seriesDates(
   skipped: ReadonlySet<string> = new Set(),
 ): string[] {
   if (!series.active || !isIsoDate(series.firstDate)) return [];
-  const step = Math.max(1, Math.floor(series.intervalWeeks)) * 7;
+  const every = Math.max(1, Math.floor(series.intervalWeeks));
   const out: string[] = [];
-  let date = series.firstDate;
-  // Jump close to the window instead of walking from a first date far back.
-  if (date < window.from) {
-    const gap = Math.floor(
-      (Date.parse(`${window.from}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000,
-    );
-    date = addDays(date, Math.floor(gap / step) * step);
-  }
-  for (; date <= window.to; date = addDays(date, step)) {
-    if (date < window.from) continue;
-    if (isPaused(date, pauses) || skipped.has(date)) continue;
-    out.push(date);
+  let open = 0;
+  for (let date = series.firstDate; date <= window.to; date = addDays(date, 7)) {
+    if (!isOpenSunday(date, pauses)) continue;
+    if (open % every === 0 && date >= window.from && !skipped.has(date)) out.push(date);
+    open += 1;
   }
   return out;
 }

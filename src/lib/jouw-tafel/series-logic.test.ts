@@ -18,24 +18,34 @@ test("isIsoDate rejects impossible dates", () => {
   assert.ok(!isIsoDate("1-11-2026"));
 });
 
-test("a series is every 4 weeks; the break skips a date, the rhythm runs on", () => {
+test("a pause does not count: the series moves on from after it", () => {
   const dates = seriesDates(ROTTERDAM, { from: "2026-10-04", to: "2027-03-31" }, BREAK);
+  // After 29 Nov: 6 and 13 Dec count, 20 Dec to 10 Jan do not, so 24 Jan.
   assert.deepEqual(dates, ["2026-11-01", "2026-11-29", "2027-01-24", "2027-02-21", "2027-03-21"]);
 });
 
-test("the agreed plan: two cities a Sunday, neighbours a week apart", () => {
-  const window = { from: "2026-10-04", to: "2027-02-14" };
-  const plan = (firstDate: string) => seriesDates({ firstDate, intervalWeeks: 4, active: true }, window, BREAK);
-  assert.deepEqual(plan("2026-11-08"), ["2026-11-08", "2026-12-06", "2027-01-31"]); // Den Haag, Eindhoven
-  assert.deepEqual(plan("2026-11-15"), ["2026-11-15", "2026-12-13", "2027-02-07"]); // Amsterdam, Breda
-  assert.deepEqual(plan("2026-11-22"), ["2026-11-22", "2027-01-17", "2027-02-14"]); // Utrecht
+test("the agreed rotation: one city a Sunday, every 5 weeks, holidays move the row", () => {
+  const window = { from: "2027-02-01", to: "2027-06-30" };
+  const plan = (firstDate: string) => seriesDates({ firstDate, intervalWeeks: 5, active: true }, window, BREAK);
+  const amsterdam = plan("2027-02-07");
+  const utrecht = plan("2027-02-14");
+  const rotterdam = plan("2027-02-21");
+  const denHaag = plan("2027-02-28");
+  const eindhoven = plan("2027-03-07");
+  assert.deepEqual(amsterdam, ["2027-02-07", "2027-03-14", "2027-04-25", "2027-06-06"]);
+  assert.deepEqual(utrecht, ["2027-02-14", "2027-03-21", "2027-05-02", "2027-06-13"]);
+  assert.deepEqual(rotterdam, ["2027-02-21", "2027-04-04", "2027-05-09", "2027-06-20"]); // Easter 28 Mar skipped
+  assert.deepEqual(denHaag, ["2027-02-28", "2027-04-11", "2027-05-23", "2027-06-27"]); // Pentecost 16 May skipped
+  assert.deepEqual(eindhoven, ["2027-03-07", "2027-04-18", "2027-05-30"]);
+  const all = [...amsterdam, ...utrecht, ...rotterdam, ...denHaag, ...eindhoven];
+  assert.equal(new Set(all).size, all.length, "never two cities on one Sunday");
+  assert.ok(!all.includes("2027-03-28") && !all.includes("2027-05-16"));
 });
 
-test("the window starts mid-series without walking from the first date", () => {
+test("a first date far back still lands on the right Sundays", () => {
   const dates = seriesDates({ firstDate: "2020-01-05", intervalWeeks: 4, active: true }, { from: "2026-10-04", to: "2026-11-30" });
   assert.ok(dates.length >= 2);
   for (const d of dates) assert.equal(weekday(d), 0);
-  assert.equal(addDays(dates[0]!, 28), dates[1]);
 });
 
 test("skipped dates and inactive series give no tables", () => {

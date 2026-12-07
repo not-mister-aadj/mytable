@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useMemo, useState, useTransition, type DragEvent } from "react";
+import { ScoreBadge } from "@/components/admin/ScoreBadge";
 import {
   addEventVenueAction,
   addGroupAction,
@@ -167,6 +168,7 @@ export function JouwTafelBoard({
               title={g.intro.answered ? "Intro niet gedeeld" : "Intro open"}
             />
           ) : null}
+          <ScoreBadge score={g.score} className="w-[4.5rem] justify-end" />
         </span>
       </li>
     );
@@ -185,7 +187,11 @@ export function JouwTafelBoard({
     });
     const ages = guests.map((g) => g.age).filter((a): a is number => a !== null);
     const introOpen = guests.filter((g) => !g.intro.shared).length;
-    return { guests, seats, warning, lang, clash, ages, introOpen, problem: Boolean(warning || lang?.clash || clash) };
+    // Guest score: the average of who has one (unknown counts as nothing), and whether an anchor sits here.
+    const scored = guests.map((g) => g.score).filter((x): x is NonNullable<typeof x> => x !== null);
+    const avgScore = scored.length ? Math.round(scored.reduce((n, x) => n + x.score, 0) / scored.length) : null;
+    const anchor = guests.some((g) => g.score?.anchor);
+    return { guests, seats, warning, lang, clash, ages, introOpen, avgScore, anchor, problem: Boolean(warning || lang?.clash || clash) };
   }
 
   function groupCard(groupId: string, number: number, venueLabel: string) {
@@ -215,6 +221,12 @@ export function JouwTafelBoard({
             <span className="truncate text-wine/55">{range}</span>
             {s.lang ? <span className={s.lang.clash ? "font-semibold text-burgundy" : "text-wine/55"}>{s.lang.clash ? "NL/EN" : s.lang.language === "en" ? "EN" : "NL"}</span> : null}
             <span className="flex-1" />
+            {s.avgScore !== null ? (
+              <span className="shrink-0 tabular-nums text-[11px] text-wine/55" title="Gemiddelde gastscore">
+                ø {s.avgScore}
+                {s.anchor ? <span className="ml-1 font-semibold text-gold">anker</span> : null}
+              </span>
+            ) : null}
             {s.warning ? (
               <span className="shrink-0 rounded-full bg-burgundy/10 px-2 text-[11px] font-semibold text-burgundy">
                 {s.warning === "too_big" ? "te groot" : "te klein"}

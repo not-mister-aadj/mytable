@@ -1,3 +1,4 @@
+import { badgeData, loadGuestScores, scoreFor, type ScoreBadgeData } from "@/lib/guest-score/server";
 import { missCountsByEmail } from "@/lib/missed-sundays/server";
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Attribution } from "@/lib/analytics/attribution";
@@ -64,6 +65,8 @@ export type AdminCustomerListRow = {
   photoUrl: string | null;
   /** Years old today, from the birth date given when booking or in the quiz. */
   age: number | null;
+  /** Guest score (admin only); null before their first Sunday Social. */
+  score: ScoreBadgeData | null;
 } & CustomerWaitlistAnswers;
 
 export type AdminCustomersPageData = {
@@ -130,7 +133,7 @@ export type AdminCustomerProfile = {
 function mapCustomerRow(
   row: typeof customers.$inferSelect,
   answers: CustomerWaitlistAnswers & { waitlistCity: string | null },
-): Omit<AdminCustomerListRow, "signupConcept" | "hasAccount" | "noShows" | "lateCancels" | "member" | "photoUrl" | "age"> {
+): Omit<AdminCustomerListRow, "signupConcept" | "hasAccount" | "noShows" | "lateCancels" | "member" | "photoUrl" | "age" | "score"> {
   const status = resolveCustomerStatus({
     paidBookingsCount: row.paidBookingsCount,
     totalBookings: row.totalBookings,
@@ -254,6 +257,11 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
     select distinct city from events where workflow_status = 'published' and starts_at > now()
       and experience_type in ('sunday-table', 'jouw-tafel') order by city`)) as unknown as { city: string }[];
 
+  const scores = await loadGuestScores().catch((error: unknown) => {
+    console.error("[customers] guest scores failed:", error);
+    return null;
+  });
+
   const allCustomers = rows.map((row) => {
     const signups =
       signupsByCustomer.get(row.id) ??
@@ -277,6 +285,7 @@ export async function getAdminCustomersPageData(): Promise<AdminCustomersPageDat
       lateCancels: misses.get(row.emailNormalized)?.lateCancels ?? 0,
       member: members.get(row.emailNormalized) ?? null,
       photoUrl: row.photoUrl ?? photos.get(row.emailNormalized) ?? null,
+      score: scores ? badgeData(scoreFor(scores, row.id, row.emailNormalized)) : null,
     };
   });
 

@@ -1,3 +1,4 @@
+import { badgeData, loadGuestScores, scoreFor, type ScoreBadgeData } from "@/lib/guest-score/server";
 import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { plannedFor } from "@/lib/admin/sunday-mails";
 import { getDb } from "@/db/index";
@@ -132,6 +133,8 @@ export type BoardGuest = {
   /** Cancelled on the table page: when, our note, and the Sunday mails
    * still planned for them at Resend. Null when they are coming. */
   cancelled: { at: string; note: string; plannedMails: string[] } | null;
+  /** The guest score (admin only, see guest-score/logic.ts); null before their first Sunday. */
+  score: ScoreBadgeData | null;
   /** The "meet your table" answers, all of them (admin only). */
   intro: {
     answered: boolean;
@@ -172,6 +175,7 @@ export type EventBoard = {
 
 type GuestRow = {
   id: string;
+  customer_id: string | null;
   customer_name: string | null;
   email: string;
   seats: number;
@@ -207,7 +211,7 @@ export async function loadEventBoard(eventId: string, now = Date.now()): Promise
     .limit(1);
   if (!event) return null;
 
-  const [linked, groupRows, guestRows, cityVenues] = await Promise.all([
+  const [linked, groupRows, guestRows, cityVenues, scores] = await Promise.all([
     db
       .select({ id: venues.id, name: venues.name, address: venues.address, picks: venues.picks, seats: eventVenues.seats })
       .from(eventVenues)
@@ -220,7 +224,7 @@ export async function loadEventBoard(eventId: string, now = Date.now()): Promise
       .where(eq(eventGroups.eventId, eventId))
       .orderBy(asc(eventGroups.number)),
     db.execute(sql`
-      select b.id, b.customer_name, b.email, b.seats, b.membership_id, b.group_id, b.preferred_venue_id, b.dietary_notes,
+      select b.id, b.customer_id, b.customer_name, b.email, b.seats, b.membership_id, b.group_id, b.preferred_venue_id, b.dietary_notes,
              b.table_language_preference, b.birth_date::text as birth_date, b.age_preference,
              b.intro_plus_one_name, b.intro_conversation_style, b.intro_ask_me_about, b.intro_favorite_spot,
              b.intro_into_now, b.intro_wine, b.intro_share_consent, b.intro_answered_at::text as intro_answered_at,
@@ -241,6 +245,10 @@ export async function loadEventBoard(eventId: string, now = Date.now()): Promise
       .from(venues)
       .where(sql`lower(${venues.city}) = lower(${event.city})`)
       .orderBy(asc(venues.name)),
+    loadGuestScores().catch((error: unknown) => {
+      console.error("[board] guest scores failed:", error);
+      return null;
+    }),
   ]);
 
   const guests: BoardGuest[] = guestRows.map((g) => {
@@ -274,6 +282,7 @@ export async function loadEventBoard(eventId: string, now = Date.now()): Promise
       cancelled: g.cancelled_late_at
         ? { at: g.cancelled_late_at, note: g.cancel_note ?? "", plannedMails: plannedFor(event.extras?.mailSchedule, g.id, now) }
         : null,
+      score: scores ? badgeData(scoreFor(scores, g.customer_id, g.email)) : null,
       intro: (() => {
         const text = (v: string | null) => v?.trim() || null;
         // The table page's rule: one open question at least.

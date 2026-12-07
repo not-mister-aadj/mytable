@@ -8,6 +8,7 @@ import type {
   AdminCustomersPageData,
 } from "@/lib/admin-customers-data";
 import { GuestAvatar } from "@/components/admin/GuestAvatar";
+import { ScoreBadge } from "@/components/admin/ScoreBadge";
 import { adminPath } from "@/lib/admin-url";
 import { formatMoney } from "@/lib/booking-display";
 import {
@@ -35,7 +36,7 @@ const CustomerCampaignPanel = dynamic(() =>
 const PAGE_SIZE = 50;
 
 /** Who: one choice at a time, with its count. */
-type Segment = "all" | "guests" | "repeat" | "members" | "waitlist" | "failed" | "missed";
+type Segment = "all" | "guests" | "repeat" | "members" | "waitlist" | "failed" | "missed" | "reported";
 
 const SEGMENTS: { key: Segment; label: string; test: (row: AdminCustomerListRow) => boolean }[] = [
   { key: "all", label: "Iedereen", test: () => true },
@@ -45,12 +46,13 @@ const SEGMENTS: { key: Segment; label: string; test: (row: AdminCustomerListRow)
   { key: "waitlist", label: "Alleen wachtlijst", test: (r) => !r.isBuyer },
   { key: "failed", label: "Betaling mislukt", test: (r) => r.failedPaymentsCount > 0 && !r.isBuyer },
   { key: "missed", label: "Gemist of laat afgezegd", test: (r) => r.noShows > 0 || r.lateCancels > 0 },
+  { key: "reported", label: "Met melding", test: (r) => (r.score?.reports ?? 0) > 0 },
 ];
 
 /** City filter value for everyone outside the cities with a Sunday coming up. */
 const OTHER_CITIES = "__other";
 
-type SortKey = "name" | "age" | "gender" | "city" | "memberSince" | "bookings" | "spent" | "lastBookingAt" | "status";
+type SortKey = "name" | "age" | "gender" | "city" | "memberSince" | "bookings" | "spent" | "score" | "lastBookingAt" | "status";
 
 type SortDir = "asc" | "desc";
 
@@ -66,6 +68,7 @@ const COLUMNS: { key: SortKey; label: string; defaultDir: SortDir; align?: "righ
   { key: "city", label: "Stad", defaultDir: "asc" },
   { key: "memberSince", label: "Aangemeld", defaultDir: "desc" },
   { key: "spent", label: "Besteed", defaultDir: "desc", align: "right" },
+  { key: "score", label: "Score", defaultDir: "desc", align: "right" },
   { key: "status", label: "Status", defaultDir: "asc" },
 ];
 
@@ -86,6 +89,8 @@ function sortValue(row: AdminCustomerListRow, key: SortKey): string | number | n
       return row.paidBookingsCount;
     case "spent":
       return row.totalSpentCents;
+    case "score":
+      return row.score?.score ?? null;
     case "lastBookingAt":
       return row.lastBookingAt ? new Date(row.lastBookingAt).getTime() : null;
     case "status":
@@ -507,6 +512,9 @@ export function CustomersView({ data }: { data: AdminCustomersPageData }) {
                       ) : (
                         <span className="text-wine/35">–</span>
                       )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right">
+                      <ScoreBadge score={row.score} />
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
                       <span className="flex flex-wrap items-center gap-1.5">

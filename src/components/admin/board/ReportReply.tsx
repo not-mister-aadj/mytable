@@ -52,15 +52,7 @@ function ManualReply({ reply, missing, save: saveAction }: { reply: Reply; missi
 
   return (
     <>
-      {reply && !adding ? (
-        <p className="text-wine">
-          <span className="font-semibold text-emerald-700">Gereageerd</span> {when(reply.at)}
-          {reply.note ? <span className="whitespace-pre-wrap"> · {reply.note}</span> : null}
-          <button type="button" onClick={() => setAdding(true)} className="ml-2 text-wine/45 hover:text-burgundy hover:underline">
-            wijzig
-          </button>
-        </p>
-      ) : null}
+      {reply && !adding ? <ReplyNote reply={reply} onEdit={() => setAdding(true)} /> : null}
       {missing && !reply && !adding ? <p className="font-semibold text-red-700">Nog niet gereageerd</p> : null}
       {adding ? (
         <div className="space-y-1.5">
@@ -91,5 +83,34 @@ function ManualReply({ reply, missing, save: saveAction }: { reply: Reply; missi
         </button>
       ) : null}
     </>
+  );
+}
+
+/** "Gereageerd {date} · first line", the rest of a longer note folds out. */
+function ReplyNote({ reply, onEdit }: { reply: NonNullable<Reply>; onEdit: () => void }) {
+  const [open, setOpen] = useState(false);
+  const note = reply.note?.trim() ?? "";
+  const [first, ...more] = note.split(/\r?\n/);
+  const rest = more.join("\n").trim();
+  return (
+    <div className="text-wine">
+      <p>
+        {rest ? (
+          <button type="button" onClick={() => setOpen((o) => !o)} className="text-left hover:text-burgundy">
+            <span className="font-semibold text-emerald-700">Gereageerd</span> {when(reply.at)} · {first}
+            <span className="text-wine/40"> {open ? "▾" : "▸"}</span>
+          </button>
+        ) : (
+          <>
+            <span className="font-semibold text-emerald-700">Gereageerd</span> {when(reply.at)}
+            {first ? <span> · {first}</span> : null}
+          </>
+        )}
+        <button type="button" onClick={onEdit} className="ml-2 text-wine/45 hover:text-burgundy hover:underline">
+          wijzig
+        </button>
+      </p>
+      {open && rest ? <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-white/70 px-3 py-2 text-[13px] leading-relaxed text-wine">{rest}</p> : null}
+    </div>
   );
 }

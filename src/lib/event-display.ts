@@ -85,7 +85,7 @@ export function formatTableSpotsLeftHint(spotsLeft: number, locale: Locale): str
  * filled; earlier it counts the whole Sunday. */
 export const TABLE_COUNT_FROM_DAYS = 28;
 /** Further ahead: the Sunday's own count, only from this many seats left. */
-export const EVENT_COUNT_FROM_SEATS = 15;
+export const EVENT_COUNT_FROM_SEATS = 25;
 
 export type SeatUrgency = {
   text: string;
@@ -96,7 +96,7 @@ export type SeatUrgency = {
 /**
  * The one seat chip of a Sunday Social, or null for none.
  * - More than four weeks ahead: the Sunday's real count ("Nog 12 plekken"),
- *   only once someone has booked and 15 or fewer seats are left.
+ *   only once someone has booked and 25 or fewer seats are left.
  * - From four weeks ahead: the table being filled ("Nog 3 plekken aan deze
  *   tafel"), always. That count is never above what the Sunday has left, so
  *   the number never goes up at the switch.

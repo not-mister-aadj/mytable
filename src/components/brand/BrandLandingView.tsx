@@ -36,8 +36,6 @@ export type BrandLandingLabels = {
   soldOutEyebrow: string;
   soldOutWord: string;
   /** A Sunday that still has seats: "Nog 1 plek" / "Nog {n} plekken". */
-  seatsLeftOne: string;
-  seatsLeftMany: string;
   /** Closing row of the list: where the next tables go. */
   soldOutNext: string;
   /** The headline over both blocks. */
@@ -194,10 +192,16 @@ export function BrandLandingView({
                           <span className="min-w-0 flex-1 font-serif text-[1.35rem] leading-tight tracking-tight text-wine">
                             {sunday.city}
                           </span>
-                          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-burgundy px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-white sm:px-3 sm:tracking-[0.18em]">
-                            {sunday.spotsLeft === 1 ? labels.seatsLeftOne : labels.seatsLeftMany.replace("{n}", String(sunday.spotsLeft))}
-                            <span aria-hidden className="hidden sm:inline">→</span>
-                          </span>
+                          {sunday.seatChip ? (
+                            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-burgundy px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-white sm:px-3 sm:tracking-[0.18em]">
+                              {sunday.seatChip}
+                              <span aria-hidden className="hidden sm:inline">→</span>
+                            </span>
+                          ) : (
+                            <span aria-hidden className="shrink-0 text-lg leading-none text-gold">
+                              →
+                            </span>
+                          )}
                         </Link>
                       </li>
                     );

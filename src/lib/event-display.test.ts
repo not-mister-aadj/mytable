@@ -8,8 +8,9 @@ const at = (days: number) => new Date(now + days * DAY).toISOString();
 const chip = (capacity: number, spotsSold: number, days: number, locale: "nl" | "en" = "nl") =>
   seatUrgency({ capacity, spotsSold, startsAt: at(days), now, locale });
 
-test("seatUrgency: far ahead the Sunday's own count, from 15 seats and once someone booked", () => {
-  assert.equal(chip(30, 8, 60), null); // 22 left
+test("seatUrgency: far ahead the Sunday's own count, from 25 seats and once someone booked", () => {
+  assert.equal(chip(35, 9, 60), null); // 26 left
+  assert.deepEqual(chip(35, 10, 60), { text: "Nog 25 plekken", last: false });
   assert.equal(chip(15, 0, 60), null); // nobody booked yet
   assert.deepEqual(chip(30, 18, 60), { text: "Nog 12 plekken", last: false });
   assert.deepEqual(chip(15, 14, 60), { text: "Nog 1 plek", last: true });

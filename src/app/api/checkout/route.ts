@@ -188,7 +188,7 @@ export async function POST(request: Request) {
   const customerName = body.name?.trim();
   const locale = (body.locale === "en" ? "en" : "nl") as Locale;
 
-  if (!eventId || !email || !email.includes("@")) {
+  if (!eventId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId) || !email || !email.includes("@")) {
     return NextResponse.json(
       { error: "Event en geldig e-mailadres zijn verplicht." },
       { status: 400 },

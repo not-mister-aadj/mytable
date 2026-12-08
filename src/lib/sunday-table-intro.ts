@@ -26,6 +26,13 @@ export function isIntroConversationStyle(value: unknown): value is IntroConversa
   return INTRO_CONVERSATION_STYLES.includes(value as IntroConversationStyle);
 }
 
+export const INTRO_GENDERS = ["female", "male", "other", "unspecified"] as const;
+export type IntroGender = (typeof INTRO_GENDERS)[number];
+
+export function isIntroGender(value: unknown): value is IntroGender {
+  return typeof value === "string" && (INTRO_GENDERS as readonly string[]).includes(value);
+}
+
 export type SundayTableIntro = {
   /** Talker or listener at the table, used to balance the seating. */
   conversationStyle: IntroConversationStyle | null;
@@ -36,6 +43,8 @@ export type SundayTableIntro = {
   /** First name of the +1 on a 2-ticket booking; they always sit together. */
   plusOneName: string;
   shareConsent: boolean;
+  /** Asked once, kept on the person (customers.gender), never shown to the table. */
+  gender?: IntroGender | null;
 };
 
 const MAX_ANSWER_LENGTH = 140;
@@ -57,6 +66,7 @@ export function parseSundayTableIntro(raw: unknown): SundayTableIntro {
     intoNow: cleanAnswer(input.intoNow),
     plusOneName: cleanAnswer(input.plusOneName).slice(0, 60),
     shareConsent: input.shareConsent === true,
+    gender: isIntroGender(input.gender) ? input.gender : null,
   };
 }
 
@@ -233,6 +243,27 @@ export async function saveSundayTableIntro(
     })
     .where(eq(bookings.id, bookingId));
   await saveCustomerIntro(bookingId, intro);
+  if (intro.gender) await saveCustomerGender(bookingId, intro.gender);
+}
+
+/** Gender is asked once: only fills it when we did not know it yet. */
+async function saveCustomerGender(bookingId: string, gender: IntroGender): Promise<void> {
+  const customerId = await customerIdForBooking(bookingId);
+  if (!customerId) return;
+  await getDb()
+    .update(customers)
+    .set({ gender })
+    .where(and(eq(customers.id, customerId), isNull(customers.gender)));
+}
+
+/** What the guest told us about their gender, or null when we do not know. */
+export async function loadCustomerGender(email: string): Promise<IntroGender | null> {
+  const [row] = await getDb()
+    .select({ gender: customers.gender })
+    .from(customers)
+    .where(eq(customers.emailNormalized, normalizeEmail(email)))
+    .limit(1);
+  return isIntroGender(row?.gender) ? row.gender : null;
 }
 
 /** One-click answer from the reminder email ("talker", "listener" or
@@ -290,12 +321,17 @@ export async function loadCustomerIntro(email: string): Promise<CustomerIntro | 
       intoNow: customers.introIntoNow,
       shareConsent: customers.introShareConsent,
       updatedAt: customers.introUpdatedAt,
+      gender: customers.gender,
     })
     .from(customers)
     .where(eq(customers.emailNormalized, normalizeEmail(email)))
     .limit(1);
-  if (!row?.updatedAt) return null;
+  const gender = isIntroGender(row?.gender) ? row.gender : null;
+  if (!row?.updatedAt) {
+    return gender ? { conversationStyle: null, askMeAbout: "", favoriteSpot: "", wine: null, intoNow: "", shareConsent: false, gender } : null;
+  }
   return {
+    gender,
     conversationStyle: isIntroConversationStyle(row.conversationStyle) ? row.conversationStyle : null,
     askMeAbout: row.askMeAbout ?? "",
     favoriteSpot: row.favoriteSpot ?? "",
@@ -316,6 +352,7 @@ export function mergeIntro(booking: SundayTableIntro, saved: CustomerIntro | nul
     intoNow: booking.intoNow || saved.intoNow,
     plusOneName: booking.plusOneName,
     shareConsent: booking.shareConsent || saved.shareConsent,
+    gender: booking.gender ?? saved.gender ?? null,
   };
 }
 

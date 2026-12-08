@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { adminPath } from "@/lib/admin-url";
 import { GuestAvatar } from "@/components/admin/GuestAvatar";
+import { ReportReply } from "./ReportReply";
 import { sundayNumberLabel } from "@/lib/admin/sunday-number-label";
 import { SPEND_LABELS } from "@/lib/feedback-reasons";
 import { avgSpend, avgStars, nps, type FeedbackListRow, type FeedbackReportItem, type FeedbackOverview, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
@@ -252,6 +253,7 @@ function ReportBlock({ m, name }: { m: FeedbackReportItem; name: string }) {
           <span className="text-wine/50">geen contact</span>
         )}
       </p>
+      <ReportReply m={m} />
     </div>
   );
 }

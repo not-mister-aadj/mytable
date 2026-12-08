@@ -82,6 +82,11 @@ export type FeedbackReportItem = {
   email: string;
   createdAt: string;
   withdrawnAt: string | null;
+  id: string;
+  /** Our reaction added by hand: what we said, and when. */
+  reply: { note: string | null; at: string } | null;
+  /** A mail we wrote ourselves after the melding (sent by script): the first one. */
+  mail: { subject: string; at: string; text: string; event: string | null } | null;
 };
 
 /** Their first booking for a later Sunday, and how it came about. */
@@ -119,7 +124,20 @@ type VisitRow = {
   rebooked: boolean;
   next: { starts_at: string; city: string; member: boolean; free: boolean; early: boolean } | null;
   reports: number;
-  report_items: { about: string[] | null; venue: boolean; other: boolean; other_note: string | null; body: string; contact_ok: boolean; created_at: string; withdrawn_at: string | null }[] | null;
+  report_items: {
+    about: string[] | null;
+    venue: boolean;
+    other: boolean;
+    other_note: string | null;
+    body: string;
+    contact_ok: boolean;
+    created_at: string;
+    withdrawn_at: string | null;
+    id: string;
+    reply_note: string | null;
+    replied_at: string | null;
+    mail: { subject: string; sent_at: string; event: string | null; text: string } | null;
+  }[] | null;
   no_show: boolean;
   late_cancel: boolean;
   filled_started: Date | null;
@@ -159,7 +177,14 @@ export async function loadFeedbackOverview(
       (select json_agg(json_build_object(
           'about', (select array_agg(coalesce(nullif(trim(ab.customer_name), ''), ab.email)) from jsonb_array_elements_text(r.about) a(id) join bookings ab on ab.id::text = a.id),
           'venue', r.about_venue, 'other', r.about_other, 'other_note', r.about_other_note, 'body', r.body,
-          'contact_ok', r.contact_ok, 'created_at', r.created_at, 'withdrawn_at', r.withdrawn_at) order by r.created_at)
+          'contact_ok', r.contact_ok, 'created_at', r.created_at, 'withdrawn_at', r.withdrawn_at,
+          'id', r.id, 'reply_note', r.reply_note, 'replied_at', r.replied_at,
+          'mail', (select json_build_object('subject', l.subject, 'sent_at', l.sent_at, 'event', l.last_event,
+                     'text', regexp_replace(coalesce(l.html, ''), '<[^>]+>', '', 'g'))
+                   from email_log l
+                   where (l.customer_id = b.customer_id or l.email_normalized = lower(trim(b.email)))
+                     and l.sent_at > r.created_at and l.source = 'script' and l.template = 'E-mail'
+                   order by l.sent_at limit 1)) order by r.created_at)
         from feedback_reports r where r.booking_id = b.id and (jsonb_array_length(r.about) > 0 or r.about_venue or r.about_other)) as report_items,
       b.no_show_at is not null as no_show,
       b.cancelled_late_at is not null as late_cancel,
@@ -274,6 +299,9 @@ export async function loadFeedbackOverview(
           email: r.email,
           createdAt: new Date(x.created_at).toISOString(),
           withdrawnAt: x.withdrawn_at ? new Date(x.withdrawn_at).toISOString() : null,
+          id: x.id,
+          reply: x.replied_at ? { note: x.reply_note, at: new Date(x.replied_at).toISOString() } : null,
+          mail: x.mail ? { subject: x.mail.subject, at: new Date(x.mail.sent_at).toISOString(), text: decodeEntities(x.mail.text).trim(), event: x.mail.event } : null,
         })),
         filledAt: r.filled_done ? new Date(r.filled_done).toISOString() : r.filled_started ? new Date(r.filled_started).toISOString() : null,
         filledPartly: !r.filled_done && Boolean(r.filled_started),
@@ -293,3 +321,8 @@ export function nps(s: Pick<Score, "answered" | "promoters" | "detractors">): nu
 const SPEND_MIDDLE: Record<SpendRange, number> = { "0-20": 10, "20-40": 30, "40-60": 50, "60-80": 70, "80+": 90 };
 export const avgSpend = (s: Pick<Score, "spendRated" | "spendSum">) => (s.spendRated ? s.spendSum / s.spendRated : null);
 export const avgStars = (s: Pick<Score, "venueRated" | "venueStars">) => (s.venueRated ? s.venueStars / s.venueRated : null);
+
+/** The few entities a plain-text mail turned into HTML carries. */
+function decodeEntities(s: string): string {
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { cancelLateAction, handOverSeatAction, revokeSeatLinkAction, savePlusOneAction, shareSeatLinkAction, shareTableIntroAction } from "@/app/[locale]/aan-tafel/[token]/actions";
 import { CANCEL_REASONS, type CancelReason } from "@/lib/cancel-reasons";
@@ -345,6 +345,7 @@ export function SeatFixed({
   handOverOnly?: boolean;
 }) {
   const router = useRouter();
+  const pageLocale = useParams<{ locale?: string }>()?.locale;
   const [view, setView] = useState<"closed" | "main" | "share" | "handOver" | "message" | "handedOver">("closed");
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -506,7 +507,7 @@ export function SeatFixed({
                 <label className="mt-3 block text-xs font-semibold text-wine/70">
                   {copy.email}
                   <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" className={seatField} />
-                  <EmailTypoHint email={email} onFix={setEmail} locale={locale} className="mt-1.5 font-normal" />
+                  <EmailTypoHint email={email} onFix={setEmail} locale={pageLocale} className="mt-1.5 font-normal" />
                 </label>
                 <div className="mt-5 flex flex-wrap items-center gap-3">
                   <button type="submit" disabled={pending} className={solid}>

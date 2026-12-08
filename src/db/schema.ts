@@ -1178,6 +1178,9 @@ export const feedbackReports = pgTable("feedback_reports", {
   /** Withdrawn by whoever made it, on their Tafelvrienden page (drizzle/0065).
    * Admin keeps seeing it; it no longer counts for seating or match mails. */
   withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+  /** Our reaction, added by hand in the admin (drizzle/0082). */
+  replyNote: text("reply_note"),
+  repliedAt: timestamp("replied_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

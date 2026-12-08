@@ -1152,6 +1152,9 @@ export const bookingFeedback = pgTable("booking_feedback", {
   usedAt: timestamp("used_at", { withTimezone: true }),
   /** Reached the last screen of the feedback page (drizzle/0056). */
   completedAt: timestamp("completed_at", { withTimezone: true }),
+  /** Our reaction to their feedback, added by hand in the admin (drizzle/0083). */
+  replyNote: text("reply_note"),
+  repliedAt: timestamp("replied_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

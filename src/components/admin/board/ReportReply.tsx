@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { saveReportReplyAction } from "@/app/admin/(dashboard)/analytics/report-actions";
+import { saveFeedbackReplyAction, saveReportReplyAction } from "@/app/admin/(dashboard)/analytics/report-actions";
 import type { FeedbackReportItem } from "@/lib/admin/feedback-overview";
 
 const when = (iso: string) =>
@@ -9,18 +9,11 @@ const when = (iso: string) =>
 
 const EVENT: Record<string, string> = { delivered: "bezorgd", opened: "geopend", clicked: "geklikt", bounced: "teruggekomen", complained: "spam" };
 
+type Reply = { note: string | null; at: string } | null;
+
 /** Under a melding: the mail we wrote after it, our reaction added by hand, or "nog niet gereageerd". */
 export function ReportReply({ m }: { m: FeedbackReportItem }) {
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [note, setNote] = useState(m.reply?.note ?? "");
-  const [pending, start] = useTransition();
-  const save = (clear = false) =>
-    start(async () => {
-      await saveReportReplyAction(m.id, note, clear);
-      setAdding(false);
-    });
-
   return (
     <div className="mt-2 space-y-1.5 text-xs">
       {m.mail ? (
@@ -33,16 +26,42 @@ export function ReportReply({ m }: { m: FeedbackReportItem }) {
           {open ? <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-white/70 px-3 py-2 text-[13px] leading-relaxed text-wine">{m.mail.text}</p> : null}
         </div>
       ) : null}
-      {m.reply && !adding ? (
+      <ManualReply reply={m.reply} missing={!m.mail} save={(note, clear) => saveReportReplyAction(m.id, note, clear)} />
+    </div>
+  );
+}
+
+/** Under a guest's written feedback: our reaction added by hand. */
+export function FeedbackReply({ bookingId, reply }: { bookingId: string; reply: Reply }) {
+  return (
+    <div className="space-y-1.5 text-xs">
+      <ManualReply reply={reply} missing={false} save={(note, clear) => saveFeedbackReplyAction(bookingId, note, clear)} />
+    </div>
+  );
+}
+
+function ManualReply({ reply, missing, save: saveAction }: { reply: Reply; missing: boolean; save: (note: string, clear: boolean) => Promise<unknown> }) {
+  const [adding, setAdding] = useState(false);
+  const [note, setNote] = useState(reply?.note ?? "");
+  const [pending, start] = useTransition();
+  const save = (clear = false) =>
+    start(async () => {
+      await saveAction(note, clear);
+      setAdding(false);
+    });
+
+  return (
+    <>
+      {reply && !adding ? (
         <p className="text-wine">
-          <span className="font-semibold text-emerald-700">Gereageerd</span> {when(m.reply.at)}
-          {m.reply.note ? <span className="whitespace-pre-wrap"> · {m.reply.note}</span> : null}
+          <span className="font-semibold text-emerald-700">Gereageerd</span> {when(reply.at)}
+          {reply.note ? <span className="whitespace-pre-wrap"> · {reply.note}</span> : null}
           <button type="button" onClick={() => setAdding(true)} className="ml-2 text-wine/45 hover:text-burgundy hover:underline">
             wijzig
           </button>
         </p>
       ) : null}
-      {!m.mail && !m.reply && !adding ? <p className="font-semibold text-red-700">Nog niet gereageerd</p> : null}
+      {missing && !reply && !adding ? <p className="font-semibold text-red-700">Nog niet gereageerd</p> : null}
       {adding ? (
         <div className="space-y-1.5">
           <textarea
@@ -56,7 +75,7 @@ export function ReportReply({ m }: { m: FeedbackReportItem }) {
             <button type="button" disabled={pending} onClick={() => save()} className="font-semibold text-burgundy hover:underline disabled:opacity-50">
               {pending ? "Opslaan…" : "Opslaan"}
             </button>
-            {m.reply ? (
+            {reply ? (
               <button type="button" disabled={pending} onClick={() => save(true)} className="text-wine/50 hover:underline">
                 Weghalen
               </button>
@@ -66,11 +85,11 @@ export function ReportReply({ m }: { m: FeedbackReportItem }) {
             </button>
           </div>
         </div>
-      ) : !m.reply ? (
+      ) : !reply ? (
         <button type="button" onClick={() => setAdding(true)} className="text-wine/55 hover:text-burgundy hover:underline">
           + Reactie toevoegen
         </button>
       ) : null}
-    </div>
+    </>
   );
 }

@@ -64,6 +64,8 @@ export type FeedbackListRow = {
   disliked: string[];
   highlight: string | null;
   improve: string | null;
+  /** Our reaction to this feedback, added by hand. */
+  reply: { note: string | null; at: string } | null;
   reported: boolean;
   /** What they reported about others at this Sunday, oldest first. */
   reports: FeedbackReportItem[];
@@ -118,6 +120,8 @@ type VisitRow = {
   disliked: string[] | null;
   highlight: string | null;
   improve: string | null;
+  reply_note: string | null;
+  replied_at: Date | string | null;
   want_names: string[] | null;
   want_ids: string[] | null;
   mailed: boolean;
@@ -161,7 +165,7 @@ export async function loadFeedbackOverview(
   const rows = await getDb().execute<VisitRow>(sql`
     select b.id as booking_id, b.email, b.customer_name as name, c.id as customer_id, e.id as event_id, e.starts_at, e.city,
       coalesce(fv.name, gv.name, (select v.name from event_venues ev join venues v on v.id = ev.venue_id where ev.event_id = e.id order by ev.position limit 1)) as venue,
-      g.number as group_number, f.mood, f.venue_mood, f.venue_rating, f.spend_range, f.liked, f.disliked, f.highlight, f.improve,
+      g.number as group_number, f.mood, f.venue_mood, f.venue_rating, f.spend_range, f.liked, f.disliked, f.highlight, f.improve, f.reply_note, f.replied_at,
       (select array_agg(split_part(coalesce(tb.customer_name, 'Gast'), ' ', 1)) from jsonb_array_elements_text(coalesce(f.want_to_see, '[]'::jsonb)) w(id) join bookings tb on tb.id::text = w.id) as want_names,
       (select array_agg(w.id) from jsonb_array_elements_text(coalesce(f.want_to_see, '[]'::jsonb)) w(id)) as want_ids,
       exists (select 1 from email_log l where l.customer_id = b.customer_id and l.sent_at > e.starts_at
@@ -287,6 +291,7 @@ export async function loadFeedbackOverview(
         disliked: (r.disliked ?? []).map((k) => DISLIKED_LABELS.nl[k as DislikedReason] ?? k),
         highlight: r.highlight,
         improve: r.improve,
+        reply: r.replied_at ? { note: r.reply_note, at: new Date(r.replied_at).toISOString() } : null,
         reported: r.reports > 0,
         reports: (r.report_items ?? []).map((x) => ({
           about: [

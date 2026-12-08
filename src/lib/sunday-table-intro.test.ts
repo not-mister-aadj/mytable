@@ -65,6 +65,8 @@ test("a new booking takes the guest's earlier answers but keeps its own", async 
     intoNow: "",
     plusOneName: "Rob",
     shareConsent: true,
+    gender: null,
   });
+  assert.equal(mergeIntro(booking, { ...saved, gender: "female" as const }).gender, "female");
   assert.deepEqual(mergeIntro(booking, null), booking);
 });

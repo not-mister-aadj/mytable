@@ -30,9 +30,6 @@ import { PostHogEvents } from "@/lib/posthog/events";
 
 const AMSTERDAM = "Europe/Amsterdam";
 
-/** "N mensen die bij jou passen" shows from this many guests around their age. */
-const FIT_SHOWN_FROM = 6;
-
 /** "14:00" / "2:00 PM". */
 function startTime(iso: string, locale: Locale): string {
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "nl-NL", {
@@ -493,57 +490,24 @@ export function QuizChoose({
     window.location.assign(`${path}${query}${bookable ? "#boeken" : ""}`);
   }
 
-  /** The light on a bookable table (tableFit): green with "11 mensen die
-   * bij jou passen" from six guests around their age, red when it may
-   * suit them less, and nothing in between. Never how many booked, and
-   * never who. */
+  /** The red light on a table that may suit them less (tableFit "low"):
+   * hardly anyone around their age. Never how many booked, and never who. */
   function fitRow(event: QuizEvent, compact = false, inline = false) {
     if (age === null) return null;
     const around = guestsAroundAge(event.ageBuckets, age);
-    const fit = tableFit({ around, seatsLeft: Math.max(0, event.capacity - event.spotsSold) });
-    // Green only with a number worth showing: from FIT_SHOWN_FROM guests
-    // around their age (the seats-left label already carries the scarcity).
-    if (fit === "none" || (fit === "good" && around < FIT_SHOWN_FROM)) return null;
-    const tone = fit === "good" ? "bg-emerald-500" : "bg-red-500";
+    if (tableFit({ around, seatsLeft: Math.max(0, event.capacity - event.spotsSold) }) !== "low") return null;
     if (inline) {
-      // Right under date and place: the strongest reason to book this one.
       return (
         <span className="mt-1.5 flex items-center gap-2">
-          <span aria-hidden className="relative flex h-2.5 w-2.5 shrink-0">
-            {fit === "good" && !reduceMotion ? (
-              <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-50 ${tone}`} />
-            ) : null}
-            <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${tone}`} />
-          </span>
-          <span className="whitespace-nowrap text-[0.82rem] font-medium leading-snug text-wine">
-            {fit === "low" ? (
-              k.fitLow
-            ) : (
-              <>
-                <span className="font-bold tabular-nums">{around}</span> {k.fit}
-              </>
-            )}
-          </span>
+          <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" />
+          <span className="whitespace-nowrap text-[0.82rem] font-medium leading-snug text-wine">{k.fitLow}</span>
         </span>
       );
     }
     return (
       <span className={`flex items-center gap-2.5 border-t border-wine/[0.07] ${compact ? "px-3.5 py-2.5" : "px-4 py-3"}`}>
-        <span aria-hidden className="relative flex h-3 w-3 shrink-0">
-          {fit === "good" && !reduceMotion ? (
-            <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-50 ${tone}`} />
-          ) : null}
-          <span className={`relative inline-flex h-3 w-3 rounded-full ring-2 ring-white ${tone}`} />
-        </span>
-        <span className={`leading-snug text-wine ${compact ? "text-[0.85rem]" : "text-[0.92rem] font-medium"}`}>
-          {fit === "low" ? (
-            k.fitLow
-          ) : (
-            <>
-              <span className="font-bold tabular-nums">{around}</span> {k.fit}
-            </>
-          )}
-        </span>
+        <span aria-hidden className="h-3 w-3 shrink-0 rounded-full bg-red-500 ring-2 ring-white" />
+        <span className={`leading-snug text-wine ${compact ? "text-[0.85rem]" : "text-[0.92rem] font-medium"}`}>{k.fitLow}</span>
       </span>
     );
   }

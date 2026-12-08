@@ -143,14 +143,14 @@ export function JouwTafelBoard({
         <button
           type="button"
           onClick={() => setOpenGuest(g.bookingId)}
-          className="min-w-0 flex-1 truncate text-left text-wine underline-offset-4 hover:text-burgundy hover:underline"
+          className="max-w-[60%] shrink-0 truncate text-left text-wine underline-offset-4 hover:text-burgundy hover:underline"
         >
           <span className="font-medium" title={g.name}>{g.name.trim().split(/\s+/)[0]}</span>
           {g.age !== null ? <span className="text-wine/55"> {g.age}</span> : null}
           {g.gender ? <span className={g.gender === "v" ? "text-rose-deep" : "text-sky-700"}> {g.gender}</span> : null}
           {g.seats > 1 ? <span className="text-wine/55"> +{g.plusOneName ?? g.seats - 1}</span> : null}
         </button>
-        <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px]">
           {clash.length ? <span className="rounded bg-red-100 px-1.5 font-semibold text-red-900" title={clash.join(", ")}>niet met {clash[0]}</span> : null}
           {(h?.missed ?? 0) > 0 ? <span className="rounded bg-red-600 px-1.5 font-semibold text-white">{h!.missed}× gemist</span> : null}
           {match.length ? (
@@ -169,7 +169,7 @@ export function JouwTafelBoard({
               <span className="rounded bg-amber-50 px-1.5 text-amber-900">intro open</span>
             )
           ) : null}
-          <SeatingScore score={g.score} times={(h?.before ?? 0) + 1} className="w-[6.5rem] justify-end" />
+          <SeatingScore score={g.score} times={(h?.before ?? 0) + 1} />
         </span>
       </li>
     );

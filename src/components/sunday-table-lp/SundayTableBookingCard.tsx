@@ -19,6 +19,8 @@ import { syncMemberCustomerClient } from "@/features/auth/sync-customer-client";
 import { AUTH_CODE_LENGTH, classifyVerifyCodeError, normalizeAuthEmail, sanitizeAuthCode, validateAuthEmail } from "@/lib/jouw-tafel/auth-logic";
 import { isAtLeastMinAge, latestLegalBirthDate } from "@/lib/member-onboarding";
 import type { ReservedVenue } from "@/lib/partner-venues";
+import { blockedEmailTypo } from "@/lib/email-typo";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 import {
   MEMBERSHIP_AT_BOOKING,
   MEMBERSHIP_AT_BOOKING_PLAN,
@@ -510,6 +512,8 @@ export function SundayTableBookingCard({
 
   /** Step 1: what kind of address is it. Nothing about the person comes back. */
   async function submitEmail() {
+    // A typo of a big provider: the hint under the field offers the fix.
+    if (blockedEmailTypo(email)) return;
     if (validateAuthEmail(email)) {
       setError(stepCopy.invalidEmail);
       return;
@@ -784,6 +788,14 @@ export function SundayTableBookingCard({
             className={inputClass}
           />
         </label>
+        <EmailTypoHint
+          email={email}
+          locale={locale}
+          onFix={(fixed) => {
+            setEmail(fixed);
+            setError(null);
+          }}
+        />
         {error ? <p className="text-sm text-red-800">{error}</p> : null}
         <Button type="submit" className={submitClass}>
           {loading ? "…" : stepCopy.next}

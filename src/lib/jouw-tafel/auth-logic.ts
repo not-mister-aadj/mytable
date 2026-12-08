@@ -1,3 +1,4 @@
+import { blockedEmailTypo } from "@/lib/email-typo";
 // Pure helpers for the "Jouw tafel" account screens (sign up, log in,
 // welcome). No browser or server APIs here so they can be unit tested:
 // npx tsx --test src/lib/jouw-tafel/*.test.ts
@@ -80,7 +81,7 @@ export type EmailFieldError = "empty" | "invalid";
 export function validateAuthEmail(value: string): EmailFieldError | null {
   const email = normalizeAuthEmail(value);
   if (!email) return "empty";
-  if (!EMAIL_RE.test(email)) return "invalid";
+  if (!EMAIL_RE.test(email) || blockedEmailTypo(email)) return "invalid";
   return null;
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { cancelLateAction, handOverSeatAction, revokeSeatLinkAction, savePlusOneAction, shareSeatLinkAction, shareTableIntroAction } from "@/app/[locale]/aan-tafel/[token]/actions";
 import { CANCEL_REASONS, type CancelReason } from "@/lib/cancel-reasons";
@@ -8,6 +8,7 @@ import { SundayTableIntroForm } from "@/components/booking/SundayTableIntroForm"
 import type { Locale } from "@/i18n/config";
 import type { IntroWine, SundayTableIntro } from "@/lib/sunday-table-intro";
 import type { PlusOneAnswers } from "@/lib/table-page";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 
 /** Not filled in yet (no open question answered): the intro form first, with
  * what they did give, and the table right after saving. */
@@ -344,6 +345,7 @@ export function SeatFixed({
   handOverOnly?: boolean;
 }) {
   const router = useRouter();
+  const pageLocale = useParams<{ locale?: string }>()?.locale;
   const [view, setView] = useState<"closed" | "main" | "share" | "handOver" | "message" | "handedOver">("closed");
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -505,6 +507,7 @@ export function SeatFixed({
                 <label className="mt-3 block text-xs font-semibold text-wine/70">
                   {copy.email}
                   <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" className={seatField} />
+                  <EmailTypoHint email={email} onFix={setEmail} locale={pageLocale} className="mt-1.5 font-normal" />
                 </label>
                 <div className="mt-5 flex flex-wrap items-center gap-3">
                   <button type="submit" disabled={pending} className={solid}>

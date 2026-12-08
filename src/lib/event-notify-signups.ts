@@ -2,11 +2,13 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb, isDbConfigured } from "@/db/index";
 import { eventNotifySignups, events } from "@/db/schema";
 import { ensureAccountInBackground } from "@/lib/auth/ensure-auth-user-for-email";
+import { blockedEmailTypo } from "@/lib/email-typo";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Shape, and not a typo of a big provider ("gmsil.com"). */
 export function isValidEmail(value: string): boolean {
-  return EMAIL_PATTERN.test(value.trim());
+  return EMAIL_PATTERN.test(value.trim()) && !blockedEmailTypo(value);
 }
 
 /** Adds (or silently keeps) one email on an event's mini "notify me" list. */

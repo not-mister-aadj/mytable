@@ -76,6 +76,7 @@ function openFromLabel(date: Date, locale: Locale): string {
 }
 import { JOUW_TAFEL_CHECKOUT_SOURCE, bookingOpensOverride, isClosedEmpty, jouwTafelBookingWindow, memberBookingOpensAt, resolveSeatPriceCents } from "@/lib/jouw-tafel/logic";
 import { isJouwTafelType, isSharedTableType, isSundaySocialType } from "@/lib/event-concepts";
+import { blockedEmailTypo } from "@/lib/email-typo";
 
 const rateLimit = new Map<string, { count: number; reset: number }>();
 
@@ -190,6 +191,14 @@ export async function POST(request: Request) {
   if (!eventId || !email || !email.includes("@")) {
     return NextResponse.json(
       { error: "Event en geldig e-mailadres zijn verplicht." },
+      { status: 400 },
+    );
+  }
+
+  const emailFix = blockedEmailTypo(email);
+  if (emailFix) {
+    return NextResponse.json(
+      { error: locale === "en" ? `Check your email address: did you mean ${emailFix}?` : `Check je e-mailadres: bedoel je ${emailFix}?`, emailFix },
       { status: 400 },
     );
   }

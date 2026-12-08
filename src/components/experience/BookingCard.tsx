@@ -35,6 +35,7 @@ import {
   tierForSeats,
 } from "@/lib/booking-tiers";
 import { useAuthSession } from "@/features/auth/AuthSessionContext";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 
 interface BookingCardProps {
   experience: ExperienceItem;
@@ -444,6 +445,7 @@ export function BookingCard({
                   onChange={(e) => setEmail(e.target.value)}
                   className={inputClass}
                 />
+                <EmailTypoHint email={email} onFix={setEmail} locale={locale} className="mt-1.5 font-normal" />
               </label>
               <label className={labelClass}>
                 {labels.bookingName}

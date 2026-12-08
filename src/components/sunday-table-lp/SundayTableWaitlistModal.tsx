@@ -32,6 +32,7 @@ import {
   trackSundayTableWaitlistEnriched,
 } from "@/lib/posthog/analytics";
 import { QUIZ_CITIES, displayCity } from "@/lib/jouw-tafel/logic";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 
 /** Same check as createWaitlistSignup on the server. */
 /**
@@ -772,6 +773,18 @@ export function SundayTableWaitlistModal({
                             ? "border-red-600 bg-red-50 ring-2 ring-red-600/25 focus:border-red-600 focus:ring-red-600/30"
                             : "border-wine/10 bg-white/80 focus:border-burgundy/40 focus:ring-burgundy/15"
                         }`}
+                      />
+                      <EmailTypoHint
+                        email={email}
+                        locale={locale}
+                        className="mt-1.5 font-normal"
+                        onFix={(fixed) => {
+                          setEmail(fixed);
+                          if (fieldError === "email") {
+                            setFieldError(null);
+                            setError(null);
+                          }
+                        }}
                       />
                       {fieldError === "email" && error ? (
                         <span key={errorAttempt} id="waitlist-field-error" role="alert" className="animate-field-error-bounce mt-1.5 flex items-start gap-1.5 text-sm font-semibold text-red-600">

@@ -410,7 +410,7 @@ export function JouwTafelBoard({
             Nog niet ingedeeld <span className="font-normal text-wine/55">· {unassignedSeats}</span>
           </p>
           {byGroup(null).length ? (
-            <ul className="mt-1 grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{byGroup(null).map(guestRow)}</ul>
+            <ul className="mt-1 grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">{byGroup(null).map(guestRow)}</ul>
           ) : null}
         </section>
       ) : null}
@@ -481,7 +481,7 @@ export function JouwTafelBoard({
                   </button>
                 </div>
               </div>
-              <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {groups.map((g) => groupCard(g.id, g.number, venue.name))}
               </div>
             </section>

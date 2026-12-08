@@ -14,17 +14,19 @@ export const metadata: Metadata = {
   openGraph: { title: "MyTable · Hoe was het?" },
 };
 
-type Props = { params: Promise<{ locale: string; token: string }>; searchParams: Promise<{ antwoord?: string | string[] }> };
+type Props = { params: Promise<{ locale: string; token: string }>; searchParams: Promise<{ antwoord?: string | string[]; kies?: string | string[] }> };
 
 const MOODS: readonly Mood[] = ["great", "good", "meh", "bad"];
 
 /** The page behind the 20:00 mail: how was your afternoon. A quiet screen of
  * its own (the logo, no menu and no footer); `?antwoord=` is the answer
- * tapped in the mail. */
+ * tapped in the mail, `?kies=` a tablemate's name tapped in it (their
+ * booking id; the form checks it is a tablemate). */
 export default async function FeedbackRoute({ params, searchParams }: Props) {
   const { locale: localeParam, token: rawToken } = await params;
-  const { antwoord } = await searchParams;
+  const { antwoord, kies } = await searchParams;
   const mailAnswer = MOODS.find((m) => m === antwoord) ?? null;
+  const mailPick = typeof kies === "string" && /^[0-9a-f-]{36}$/i.test(kies) ? kies : null;
   if (!isValidLocale(localeParam)) notFound();
   const locale = localeParam as Locale;
   const token = decodeURIComponent(rawToken);
@@ -39,7 +41,7 @@ export default async function FeedbackRoute({ params, searchParams }: Props) {
             <Logo variant="header" priority />
           </div>
           {page ? (
-            <FeedbackForm page={page} token={token} mailAnswer={mailAnswer} />
+            <FeedbackForm page={page} token={token} mailAnswer={mailAnswer} mailPick={mailPick} />
           ) : (
             <section className="rounded-3xl border border-gold/30 bg-cream px-6 py-8 text-center sm:px-8">
               <h1 className="font-serif text-2xl text-wine">{locale === "en" ? "This link doesn't work" : "Deze link werkt niet"}</h1>

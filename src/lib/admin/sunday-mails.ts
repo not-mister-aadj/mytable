@@ -443,6 +443,8 @@ async function composeSundayMail(
     const others = guest.groupId
       ? ctx.guests.filter((g) => g.groupId === guest.groupId && g.bookingId !== guest.bookingId && !g.noShow).reduce((n, g) => n + g.seats, 0)
       : 0;
+    // Their tablemates by first name, the same ones the feedback page offers.
+    const page = await loadFeedbackPage(guest.bookingId).catch(() => null);
     return {
       subject: nl ? `Hoe was het vanmiddag bij ${venue.name}? · ${shortDate(ctx.startsAt, locale)}` : `How was this afternoon at ${venue.name}? · ${shortDate(ctx.startsAt, locale)}`,
       ...feedbackMail({
@@ -451,6 +453,7 @@ async function composeSundayMail(
         venueName: venue.name,
         others,
         url: await feedbackUrl(guest.bookingId, locale),
+        mates: mailMates(page),
       }),
       from: PLAIN_FROM,
     };
@@ -521,6 +524,7 @@ async function composeSundayMail(
         venueName: venue.name,
         url: await feedbackUrl(guest.bookingId, locale),
         next: next && !booked ? { city: next.city, label: next.label, url: `${SITE}${next.path}` } : null,
+        mates: mailMates(page),
       }),
       from: PLAIN_FROM,
     };
@@ -637,12 +641,27 @@ const MAIL_FACES = [
 /** The link behind one answer in the mail: the feedback page with that answer given. */
 export const feedbackAnswerUrl = (url: string, mood: string) => `${url}?antwoord=${mood}`;
 
+/** Tablemates for the names in a mail: only real first names (not the "Gast" fallback). */
+function mailMates(page: { tablemates: { bookingId: string; firstName: string }[] } | null): MailMate[] {
+  return (page?.tablemates ?? []).filter((m) => m.firstName && m.firstName !== "Gast").map((m) => ({ bookingId: m.bookingId, firstName: m.firstName }));
+}
+
+/** The link behind a tablemate's name in the mail: the feedback page with them picked. */
+export const feedbackPickUrl = (url: string, bookingId: string) => `${url}?kies=${bookingId}`;
+
+/** Where the names go in a faces mail's text: a line of its own. */
+const namesLine = (url: string) => `${url}#namen`;
+
+export type MailMate = { bookingId: string; firstName: string };
+
 /**
  * Like buttonMail, with the four answers in the place of the button: a tap
  * in the mail is the first answer, and the page opens on the next question.
- * In the plain text each answer is its own link.
+ * With `mates`, the line namesLine(url) becomes a row of their first names:
+ * a tap picks that tablemate (7 Dec 2026). In the plain text each answer and
+ * each name is its own link.
  */
-export function facesMail(text: string, url: string, locale: "nl" | "en"): { text: string; html: string } {
+export function facesMail(text: string, url: string, locale: "nl" | "en", mates: MailMate[] = []): { text: string; html: string } {
   const faces = MAIL_FACES.map((f) => ({ label: f[locale], emoji: f.emoji, href: feedbackAnswerUrl(url, f.mood) }));
   const cells = faces
     .map(
@@ -651,15 +670,29 @@ export function facesMail(text: string, url: string, locale: "nl" | "en"): { tex
     )
     .join("");
   const block = `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 22px"><tr>${cells}</tr></table>`;
+  const names = mates.map((m) => ({ label: m.firstName, href: feedbackPickUrl(url, m.bookingId) }));
+  const nameLinks = names
+    .map(
+      (n) =>
+        `<a href="${escapeHtml(n.href)}" style="display:inline-block;margin:0 6px 8px 0;border:1px solid #e3d6cf;border-radius:999px;padding:8px 16px;text-decoration:none;color:#2b0d12;font-size:14px;font-weight:600;background:#ffffff">${escapeHtml(n.label)}</a>`,
+    )
+    .join("");
+  const marker = namesLine(url);
+  let html = buttonMail(text, url, "", block).html;
+  if (text.includes(marker)) {
+    html = html.replace(`<p style="margin:0 0 16px">${escapeHtml(marker)}</p>`, names.length ? `<div style="margin:4px 0 14px">${nameLinks}</div>` : "");
+  }
   return {
-    text: text.replace(`${url}\n`, `${faces.map((f) => `${f.label}: ${f.href}`).join("\n")}\n`),
-    html: buttonMail(text, url, "", block).html,
+    text: text
+      .replace(`${url}\n`, `${faces.map((f) => `${f.label}: ${f.href}`).join("\n")}\n`)
+      .replace(`${marker}\n`, names.length ? `${names.map((n) => `${n.label}: ${n.href}`).join("\n")}\n` : ""),
+    html,
   };
 }
 
-/** The 20:00 feedback mail: the first answer is a tap in the mail. */
-export function feedbackMail(p: { locale: "nl" | "en"; firstName: string; venueName: string; others: number; url: string }): { text: string; html: string } {
-  return facesMail(feedbackText(p), p.url, p.locale);
+/** The 20:00 feedback mail: the first answer is a tap in the mail, a tablemate's name or how it was. */
+export function feedbackMail(p: { locale: "nl" | "en"; firstName: string; venueName: string; others: number; url: string; mates?: MailMate[] }): { text: string; html: string } {
+  return facesMail(feedbackText(p), p.url, p.locale, p.mates ?? []);
 }
 
 /** "Karin", "Karin en Inge", "Karin, Inge en Sam". */
@@ -850,6 +883,7 @@ export function reminderMail(p: {
   venueName: string;
   url: string;
   next: { city: string; label: string; url: string } | null;
+  mates?: MailMate[];
 }): { text: string; html: string } {
   const nl = p.locale === "nl";
   const hi = nl ? `Hoi${p.firstName ? ` ${p.firstName}` : ""},` : `Hi${p.firstName ? ` ${p.firstName}` : ""},`;
@@ -858,12 +892,16 @@ export function reminderMail(p: {
       ? [`Zin om meteen weer te komen? De volgende in ${p.next.city} is ${p.next.label}.`, `Reserveer je plek: ${p.next.url}`, ""]
       : [`Feel like coming again? The next one in ${p.next.city} is on ${p.next.label}.`, `Book your seat: ${p.next.url}`, ""]
     : [];
-  const text = (
-    nl
-      ? [hi, "", `Zondag zat je bij ${p.venueName} aan tafel. Was er iemand die je graag terugziet? Laat het ons weten, dan doen we ons best dat jullie elkaar weer tegenkomen.`, "", "Tik eerst hoe je middag was:", p.url, "", ...next, "Tot snel,", "Het MyTable-team"]
-      : [hi, "", `On Sunday you were at the table at ${p.venueName}. Was there someone you'd like to see again? Let us know, and we'll do our best to make sure you meet again.`, "", "First tap how your afternoon was:", p.url, "", ...next, "See you soon,", "The MyTable team"]
-  ).join("\n");
-  return facesMail(text, p.url, p.locale);
+  const mates = p.mates ?? [];
+  const ask = mates.length
+    ? nl
+      ? [`Zondag zat je bij ${p.venueName} aan tafel. Wie wil je nog eens zien? Tik een naam:`, "", namesLine(p.url), "", "Niemand ziet wie je kiest.", "", "Of tik hoe je middag was:"]
+      : [`On Sunday you were at the table at ${p.venueName}. Who would you like to see again? Tap a name:`, "", namesLine(p.url), "", "Nobody sees who you pick.", "", "Or tap how your afternoon was:"]
+    : nl
+      ? [`Zondag zat je bij ${p.venueName} aan tafel. Was er iemand die je graag terugziet? Laat het ons weten, dan doen we ons best dat jullie elkaar weer tegenkomen.`, "", "Tik eerst hoe je middag was:"]
+      : [`On Sunday you were at the table at ${p.venueName}. Was there someone you'd like to see again? Let us know, and we'll do our best to make sure you meet again.`, "", "First tap how your afternoon was:"];
+  const text = [hi, "", ...ask, p.url, "", ...next, ...(nl ? ["Tot snel,", "Het MyTable-team"] : ["See you soon,", "The MyTable team"])].join("\n");
+  return facesMail(text, p.url, p.locale, mates);
 }
 
 /** Sunday 08:30: when, where, the group, and a taste of our picks; one button to the table page. */
@@ -927,10 +965,53 @@ export function morningMail(p: {
   return buttonMail(text, p.url, nl ? "Bekijk je tafel en onze aanraders" : "See your table and our picks", undefined, opens ? [opens] : []);
 }
 
-/** The 20:00 feedback mail as plain text, with the page's link where the four answers go. No count of tablemates: a cancellation or no-show after planning would make it wrong. */
-export function feedbackText(p: { locale: "nl" | "en"; firstName: string; venueName: string; others: number; url: string }): string {
+/** The 20:00 feedback mail as plain text, with the page's link where the four answers go. No count of tablemates: a cancellation or no-show after planning would make it wrong. With tablemates, their names come first (see facesMail). */
+export function feedbackText(p: { locale: "nl" | "en"; firstName: string; venueName: string; others: number; url: string; mates?: MailMate[] }): string {
   const nl = p.locale === "nl";
   const hi = nl ? `Hoi${p.firstName ? ` ${p.firstName}` : ""},` : `Hi${p.firstName ? ` ${p.firstName}` : ""},`;
+  const report = nl
+    ? ["Was er iets of iemand waardoor je je niet prettig voelde?", `Laat het ons weten: ${p.url}/melden`]
+    : ["Was there anything or anyone that made you feel uncomfortable?", `Let us know: ${p.url}/melden`];
+  const end = nl ? ["Tot een volgende zondag,", "Het MyTable-team"] : ["Until another Sunday,", "The MyTable team"];
+  if (p.mates?.length) {
+    return (
+      nl
+        ? [
+            hi,
+            "",
+            `Met wie had je het gezellig bij ${p.venueName}? Tik wie je nog eens wilt zien:`,
+            "",
+            namesLine(p.url),
+            "",
+            "Niemand ziet wie je kiest. Kiezen jullie elkaar, dan zetten we jullie eerder weer bij elkaar.",
+            "",
+            "En hoe was je middag? Tik wat past:",
+            "",
+            p.url,
+            "",
+            ...report,
+            "",
+            ...end,
+          ]
+        : [
+            hi,
+            "",
+            `Who did you enjoy the afternoon with at ${p.venueName}? Tap who you'd like to see again:`,
+            "",
+            namesLine(p.url),
+            "",
+            "Nobody sees who you pick. If you pick each other, we'll seat you together again sooner.",
+            "",
+            "And how was your afternoon? Tap what fits:",
+            "",
+            p.url,
+            "",
+            ...report,
+            "",
+            ...end,
+          ]
+    ).join("\n");
+  }
   const opening = nl
     ? `Hoe was je middag bij ${p.venueName}? Tik wat past:`
     : `How was your afternoon at ${p.venueName}? Tap what fits:`;
@@ -944,11 +1025,9 @@ export function feedbackText(p: { locale: "nl" | "en"; firstName: string; venueN
         "",
         "Daarna vragen we met wie je het gezellig vond. Zo houden we bij een volgende zondag rekening met wie je graag terugziet. Het duurt een minuutje.",
         "",
-        "Was er iets of iemand waardoor je je niet prettig voelde?",
-        `Laat het ons weten: ${p.url}/melden`,
+        ...report,
         "",
-        "Tot een volgende zondag,",
-        "Het MyTable-team",
+        ...end,
       ].join("\n")
     : [
         hi,
@@ -959,11 +1038,9 @@ export function feedbackText(p: { locale: "nl" | "en"; firstName: string; venueN
         "",
         "After that we ask who you enjoyed. Then on a next Sunday we take into account who you'd like to see again. It takes a minute.",
         "",
-        "Was there anything or anyone that made you feel uncomfortable?",
-        `Let us know: ${p.url}/melden`,
+        ...report,
         "",
-        "Until another Sunday,",
-        "The MyTable team",
+        ...end,
       ].join("\n");
 }
 

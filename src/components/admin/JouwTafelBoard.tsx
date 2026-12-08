@@ -168,7 +168,7 @@ export function JouwTafelBoard({
               title={g.intro.answered ? "Intro niet gedeeld" : "Intro open"}
             />
           ) : null}
-          <ScoreBadge score={g.score} className="w-[4.5rem] justify-end" />
+          <ScoreBadge score={g.score} className="w-[5.5rem] justify-end" />
         </span>
       </li>
     );

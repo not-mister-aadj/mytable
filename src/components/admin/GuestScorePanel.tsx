@@ -4,8 +4,8 @@ import { badgeData, type GuestScore } from "@/lib/guest-score/logic";
 const day = (iso: string) =>
   new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Amsterdam" }).format(new Date(iso));
 
-/** The guest score on the klantprofiel: the number, and what each Sunday
- * added. Hidden before their first Sunday Social. Admin only. */
+/** The guest score on the klantprofiel: the number, and how each Sunday
+ * moved it. Hidden before their first Sunday Social. Admin only. */
 export function GuestScorePanel({ score, eventCity }: { score: GuestScore | null; eventCity: Map<string, string> }) {
   if (!score) return null;
   const rows = [...score.history].reverse();
@@ -37,7 +37,10 @@ export function GuestScorePanel({ score, eventCity }: { score: GuestScore | null
             </span>
             <span className="tabular-nums text-wine/60">
               {h.picks} gekozen · {h.raters} beoordeeld ·{" "}
-              <span className={h.gain > 0 ? "font-semibold text-wine" : "text-wine/40"}>+{Math.round(h.gain)}</span>
+              <span className={Math.round(h.gain) > 0 ? "font-semibold text-wine" : "text-wine/40"}>
+                {Math.round(h.gain) > 0 ? "+" : Math.round(h.gain) < 0 ? "−" : "±"}
+                {Math.abs(Math.round(h.gain))}
+              </span>
             </span>
           </li>
         ))}

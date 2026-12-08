@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { orderOthers, tipsFor } from "@/lib/feedback-others";
+import { orderOthers, orderTablemates, tipsFor } from "@/lib/feedback-others";
 
 test("only the tips sent to this guest count", () => {
   const extras = { tips: [{ to: "a", about: "x" }, { to: "b", about: "y" }, { to: "a", about: "z" }, { to: 1 }, null] };
@@ -18,4 +18,13 @@ test("tips first, then table, then name", () => {
     { bookingId: "4", firstName: "Bo", photoUrl: null, table: 1, tip: false },
   ]);
   assert.deepEqual(ordered.map((o) => o.firstName), ["Lisa", "Bo", "Anna", "Rob"]);
+});
+
+test("tablemates: an order of their own per guest, the same on every visit", () => {
+  const mates = ["a", "b", "c", "d", "e", "f"].map((bookingId) => ({ bookingId }));
+  const one = orderTablemates("viewer-1", mates).map((m) => m.bookingId);
+  assert.deepEqual(orderTablemates("viewer-1", mates).map((m) => m.bookingId), one);
+  assert.deepEqual([...one].sort(), ["a", "b", "c", "d", "e", "f"]);
+  const firsts = new Set(["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"].map((v) => orderTablemates(v, mates)[0]!.bookingId));
+  assert.ok(firsts.size > 1);
 });

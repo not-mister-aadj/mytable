@@ -16,7 +16,7 @@ import { loadBookedMatchCounts } from "@/lib/tafelvrienden/server";
 import { normalizeEmail } from "@/lib/customers/normalize";
 import { DISLIKED_REASONS, LIKED_REASONS, onlyKnown, type DislikedReason, type LikedReason, isSpendRange, type SpendRange } from "@/lib/feedback-reasons";
 import { bookingBlockedUntil } from "@/lib/missed-sundays/server";
-import { orderOthers, tipsFor, type OtherGuest } from "@/lib/feedback-others";
+import { orderOthers, orderTablemates, tipsFor, type OtherGuest } from "@/lib/feedback-others";
 
 /**
  * "Hoe was je middag?": the page behind the 20:00 mail on the Sunday itself,
@@ -311,9 +311,12 @@ export async function loadFeedbackPage(bookingId: string, now = Date.now()): Pro
     city: event.city,
     venueName: venue?.name ?? null,
     member: isActiveMember(membershipSnapshot(membership)),
-    tablemates: mates
-      .filter((m) => m.id !== booking.id)
-      .map((m) => ({ bookingId: m.id, firstName: firstName(m.name) || "Gast", photoUrl: photos.get(normalizeEmail(m.email)) ?? null })),
+    tablemates: orderTablemates(
+      booking.id,
+      mates
+        .filter((m) => m.id !== booking.id)
+        .map((m) => ({ bookingId: m.id, firstName: firstName(m.name) || "Gast", photoUrl: photos.get(normalizeEmail(m.email)) ?? null })),
+    ),
     otherTables: orderOthers(
       others.map((o) => ({
         bookingId: o.id,

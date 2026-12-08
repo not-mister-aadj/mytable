@@ -1,20 +1,33 @@
 /**
- * The guest score, the pure part (agreed 7 Dec 2026, admin only, never shown
- * to guests). Elo-like: everyone starts at 1000; the only plus is a tablemate
- * picking you in feedback ("wie wil je vaker zien"), worth more from a picker
- * with a high score, more from a picker who picked few people, and less the
- * higher you already are. Not being picked costs nothing, no-shows do not
- * count. Next to the score: how many tablemates rated you (gave feedback
- * while sitting with you), so a thin score shows as such. Meldingen: the
- * first is a flag only; from the second reporter on, points go off.
+ * The guest score, the pure part (agreed 7 Dec 2026, reworked 8 Dec 2026;
+ * admin only, never shown to guests). It says how often tablemates pick you
+ * ("wie wil je vaker zien"), compared with the average guest: picked by more
+ * of your tablemates than average and you rise above 1000, by fewer and you
+ * sink a little below. Coming often does not lift you by itself.
+ *
+ * - Raters: tablemates who gave feedback while sitting with you (or picked
+ *   you from another table).
+ * - A pick counts fully when the picker chose one or two people, less when
+ *   they chose more, and a little more from a picker with a high score.
+ * - Everyone starts with PRIOR imagined raters at the average pick rate, so
+ *   a new guest stands at 1000 and one lucky pick does not shoot them up.
+ * - Meldingen: the first is a flag only; from the second reporter on,
+ *   points go off.
  */
 
 export const START = 1000;
+/** Points per melding, from the second reporter on (times the reporter's score / START). */
 export const K = 32;
-/** Fewer raters than this: picks count double, and the score is "thin". */
+/** Fewer raters than this: the score is "thin". */
 export const SURE_RATERS = 5;
 /** An anchor for the seating: this score with SURE_RATERS raters or more. */
 export const ANCHOR_SCORE = 1100;
+/** Imagined raters at the average pick rate everyone starts with. */
+export const PRIOR = 5;
+/** Points per unit of pick rate above or below average. */
+export const SCALE = 500;
+/** Picks up to this many count fully; more and each counts less. */
+export const FULL_PICKS = 2;
 
 export type ScoreBooking = {
   bookingId: string;
@@ -40,36 +53,33 @@ export type GuestScore = {
   raters: number;
   /** Times picked. */
   picks: number;
+  /** Picks after weighting (how many the picker chose, the picker's score). */
+  weightedPicks: number;
   /** Different people who reported them. */
   reports: number;
-  /** Per Sunday they came: what it added. */
+  /** Per Sunday they came: how the score moved. */
   history: { eventId: string; startsAt: string; gain: number; raters: number; picks: number }[];
 };
 
-/** The chance-like expectation of a score against the start (Elo). */
-export function expected(score: number): number {
-  return 1 / (1 + 10 ** ((START - score) / 400));
+/** What one pick weighs: less when the picker chose many, more from a high scorer. */
+export function pickWeight(input: { picked: number; pickerScore: number }): number {
+  return Math.min(1, FULL_PICKS / Math.max(1, input.picked)) * (input.pickerScore / START);
 }
 
-/** What one pick adds. */
-export function pickGain(input: { pickerScore: number; picked: number; receiverScore: number; receiverRaters: number }): number {
-  const k = input.receiverRaters < SURE_RATERS ? 2 * K : K;
-  return (k * (input.pickerScore / START) * (1 - expected(input.receiverScore))) / Math.max(1, input.picked);
+/** The score from weighted picks and raters, against the average pick rate. */
+export function rateScore(input: { weightedPicks: number; raters: number; baseRate: number }): number {
+  const rate = (input.weightedPicks + PRIOR * input.baseRate) / (input.raters + PRIOR);
+  return START + SCALE * (rate - input.baseRate);
 }
 
 export function isAnchor(s: Pick<GuestScore, "score" | "raters">): boolean {
   return s.score >= ANCHOR_SCORE && s.raters >= SURE_RATERS;
 }
 
-/** Every guest's score from all Sundays, oldest first. */
-export function computeGuestScores(bookings: readonly ScoreBooking[], reports: readonly ScoreReport[] = []): Map<string, GuestScore> {
-  const out = new Map<string, GuestScore>();
-  const of = (person: string) => {
-    let s = out.get(person);
-    if (!s) out.set(person, (s = { score: START, raters: 0, picks: 0, reports: 0, history: [] }));
-    return s;
-  };
-  const byId = new Map(bookings.map((b) => [b.bookingId, b]));
+type Giving = { giver: ScoreBooking; chosen: ScoreBooking[]; rated: ScoreBooking[] };
+
+/** Per Sunday, oldest first: who gave feedback, whom they picked and whom they rated. */
+function sundaysOf(bookings: readonly ScoreBooking[], byId: Map<string, ScoreBooking>) {
   const sundays = new Map<string, ScoreBooking[]>();
   for (const b of bookings) {
     if (!b.came) continue;
@@ -77,40 +87,73 @@ export function computeGuestScores(bookings: readonly ScoreBooking[], reports: r
     list.push(b);
     sundays.set(b.eventId, list);
   }
-  const ordered = [...sundays.values()].sort((a, b) => a[0]!.startsAt.localeCompare(b[0]!.startsAt));
+  return [...sundays.values()]
+    .sort((a, b) => a[0]!.startsAt.localeCompare(b[0]!.startsAt))
+    .map((here) => ({
+      here,
+      givings: here
+        .filter((b) => b.gave)
+        .map((giver): Giving => {
+          const chosen = [...new Set(giver.wantToSee)]
+            .map((id) => byId.get(id))
+            .filter((x): x is ScoreBooking => Boolean(x && x.came && x.eventId === giver.eventId && x.person !== giver.person));
+          const chosenPeople = new Set(chosen.map((x) => x.person));
+          const rated = here.filter(
+            (mate) => mate.person !== giver.person && ((giver.groupId ? mate.groupId === giver.groupId : true) || chosenPeople.has(mate.person)),
+          );
+          return { giver, chosen, rated };
+        }),
+    }));
+}
 
-  for (const here of ordered) {
-    // Everyone's standing before this Sunday: one Sunday's picks do not feed each other.
-    const before = new Map(here.map((b) => [b.person, { score: of(b.person).score, raters: of(b.person).raters }]));
-    const gain = new Map<string, { gain: number; raters: number; picks: number }>();
+/** Every guest's score from all Sundays, oldest first. */
+export function computeGuestScores(bookings: readonly ScoreBooking[], reports: readonly ScoreReport[] = []): Map<string, GuestScore> {
+  const byId = new Map(bookings.map((b) => [b.bookingId, b]));
+  const sundays = sundaysOf(bookings, byId);
+
+  // The average pick rate over everything: what "average" means for the score.
+  let allRaters = 0;
+  let allPicks = 0;
+  for (const { givings } of sundays)
+    for (const g of givings) {
+      allRaters += g.rated.length;
+      allPicks += g.chosen.length * Math.min(1, FULL_PICKS / Math.max(1, g.chosen.length));
+    }
+  const baseRate = allRaters > 0 ? allPicks / allRaters : 0;
+
+  const out = new Map<string, GuestScore>();
+  const of = (person: string) => {
+    let s = out.get(person);
+    if (!s) out.set(person, (s = { score: START, raters: 0, picks: 0, weightedPicks: 0, reports: 0, history: [] }));
+    return s;
+  };
+
+  for (const { here, givings } of sundays) {
+    // Everyone's score before this Sunday: one Sunday's picks do not feed each other.
+    const before = new Map(here.map((b) => [b.person, of(b.person).score]));
+    const add = new Map<string, { raters: number; picks: number; weighted: number }>();
     const at = (person: string) => {
-      let g = gain.get(person);
-      if (!g) gain.set(person, (g = { gain: 0, raters: 0, picks: 0 }));
-      return g;
+      let a = add.get(person);
+      if (!a) add.set(person, (a = { raters: 0, picks: 0, weighted: 0 }));
+      return a;
     };
     for (const b of here) at(b.person);
-    for (const giver of here.filter((b) => b.gave)) {
-      const chosen = [...new Set(giver.wantToSee)]
-        .map((id) => byId.get(id))
-        .filter((x): x is ScoreBooking => Boolean(x && x.came && x.eventId === giver.eventId && x.person !== giver.person));
-      const chosenPeople = new Set(chosen.map((x) => x.person));
-      for (const mate of here) {
-        if (mate.person === giver.person) continue;
-        const sameTable = giver.groupId ? mate.groupId === giver.groupId : true;
-        if (sameTable || chosenPeople.has(mate.person)) at(mate.person).raters += 1;
-      }
+    for (const { giver, chosen, rated } of givings) {
+      for (const mate of rated) at(mate.person).raters += 1;
+      const weight = pickWeight({ picked: chosen.length, pickerScore: before.get(giver.person)! });
       for (const x of chosen) {
-        const receiver = before.get(x.person)!;
-        at(x.person).gain += pickGain({ pickerScore: before.get(giver.person)!.score, picked: chosen.length, receiverScore: receiver.score, receiverRaters: receiver.raters });
         at(x.person).picks += 1;
+        at(x.person).weighted += weight;
       }
     }
-    for (const [person, g] of gain) {
+    for (const [person, a] of add) {
       const s = of(person);
-      s.score += g.gain;
-      s.raters += g.raters;
-      s.picks += g.picks;
-      s.history.push({ eventId: here[0]!.eventId, startsAt: here[0]!.startsAt, gain: g.gain, raters: g.raters, picks: g.picks });
+      s.raters += a.raters;
+      s.picks += a.picks;
+      s.weightedPicks += a.weighted;
+      const next = rateScore({ weightedPicks: s.weightedPicks, raters: s.raters, baseRate });
+      s.history.push({ eventId: here[0]!.eventId, startsAt: here[0]!.startsAt, gain: next - s.score, raters: a.raters, picks: a.picks });
+      s.score = next;
     }
   }
 
@@ -137,8 +180,8 @@ export function computeGuestScores(bookings: readonly ScoreBooking[], reports: r
 }
 
 /** The small, serialisable form a list row needs. */
-export type ScoreBadgeData = { score: number; raters: number; reports: number; anchor: boolean };
+export type ScoreBadgeData = { score: number; raters: number; picks: number; reports: number; anchor: boolean };
 
 export function badgeData(s: GuestScore | null): ScoreBadgeData | null {
-  return s ? { score: Math.round(s.score), raters: s.raters, reports: s.reports, anchor: isAnchor(s) } : null;
+  return s ? { score: Math.round(s.score), raters: s.raters, picks: s.picks, reports: s.reports, anchor: isAnchor(s) } : null;
 }

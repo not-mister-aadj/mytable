@@ -27,3 +27,14 @@ export function orderOthers(others: OtherGuest[]): OtherGuest[] {
       a.firstName.localeCompare(b.firstName),
   );
 }
+
+/** The own tablemates in an order of their own per guest, the same on every
+ * visit: the first name in the list gets no head start when picking. */
+export function orderTablemates<T extends { bookingId: string }>(viewerBookingId: string, mates: T[]): T[] {
+  const key = (id: string) => {
+    let h = 2166136261;
+    for (const c of `${viewerBookingId}:${id}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+    return h;
+  };
+  return [...mates].sort((a, b) => key(a.bookingId) - key(b.bookingId));
+}

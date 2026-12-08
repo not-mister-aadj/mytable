@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { adminPath } from "@/lib/admin-url";
 import { GuestAvatar } from "@/components/admin/GuestAvatar";
-import { ReportReply } from "./ReportReply";
+import { FeedbackReply, ReportReply } from "./ReportReply";
 import { sundayNumberLabel } from "@/lib/admin/sunday-number-label";
 import { SPEND_LABELS } from "@/lib/feedback-reasons";
 import { avgSpend, avgStars, nps, type FeedbackListRow, type FeedbackReportItem, type FeedbackOverview, type NextBooking, type Score } from "@/lib/admin/feedback-overview";
@@ -331,6 +331,7 @@ function AnswerCard({ r }: { r: FeedbackListRow }) {
             <div className="space-y-1">
               {r.disliked.length ? <Chips items={r.disliked} /> : null}
               {r.improve ? <p className="italic text-wine/70">&ldquo;{r.improve}&rdquo;</p> : null}
+              {r.improve ? <FeedbackReply bookingId={r.bookingId} reply={r.reply} /> : null}
             </div>
           </div>
         ) : null}

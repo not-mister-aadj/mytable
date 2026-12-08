@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useMemo, useState, useTransition, type DragEvent } from "react";
-import { ScoreBadge } from "@/components/admin/ScoreBadge";
+import { SeatingScore } from "@/components/admin/ScoreBadge";
 import {
   addEventVenueAction,
   addGroupAction,
@@ -158,17 +158,17 @@ export function JouwTafelBoard({
               {match.length > 1 ? ` +${match.length - 1}` : ""}
             </span>
           ) : null}
-          {h && h.before > 0 ? <span className="text-wine/55">{h.before + 1}e keer</span> : null}
           {g.preferredVenueId ? <span className="text-gold">kiest {venueName.get(g.preferredVenueId) ?? "andere bar"}</span> : null}
-          {g.ladies ? <span className="text-rose-deep">ladies</span> : null}
+          {g.ladies ? <span className="text-rose-deep">vrouwentafel</span> : null}
           {g.dietary ? <span className="text-wine/55" title={g.dietary}>dieet</span> : null}
           {!g.intro.shared ? (
-            <span
-              className={`h-2 w-2 rounded-full ${g.intro.answered ? "bg-amber-300" : "bg-amber-500"}`}
-              title={g.intro.answered ? "Intro niet gedeeld" : "Intro open"}
-            />
+            g.intro.answered ? (
+              <span className="text-amber-800/70">niet gedeeld</span>
+            ) : (
+              <span className="rounded bg-amber-50 px-1.5 text-amber-900">intro open</span>
+            )
           ) : null}
-          <ScoreBadge score={g.score} className="w-[5.5rem] justify-end" />
+          <SeatingScore score={g.score} times={(h?.before ?? 0) + 1} className="w-[6.5rem] justify-end" />
         </span>
       </li>
     );

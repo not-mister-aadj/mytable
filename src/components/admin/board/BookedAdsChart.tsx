@@ -18,7 +18,7 @@ const MAX_BARS: Record<Step, number> = { day: 62, week: 53, month: 24 };
 /** At most this many bars carry a value; the rest only on hover. */
 const MAX_LABELS = 16;
 
-type Bar = { key: string; inRange: boolean; seats: number; spendCents: number | null };
+type Bar = { key: string; inRange: boolean; seats: number; revenueCents: number; spendCents: number | null };
 
 const addDays = (iso: string, n: number) => {
   const d = new Date(`${iso}T12:00:00Z`);
@@ -38,11 +38,12 @@ function group(days: DayPoint[], step: Step): Bar[] {
     let bar = bars[bars.length - 1];
     if (!bar || bar.key !== key) {
       // Ads count as known when the first day of the bar is.
-      bar = { key, inRange: false, seats: 0, spendCents: d.spendCents === null ? null : 0 };
+      bar = { key, inRange: false, seats: 0, revenueCents: 0, spendCents: d.spendCents === null ? null : 0 };
       bars.push(bar);
     }
     bar.inRange ||= d.inRange;
     bar.seats += d.seats;
+    bar.revenueCents += d.revenueCents;
     if (bar.spendCents !== null) bar.spendCents += d.spendCents ?? 0;
   }
   // Every bar in the range, and the ones before it until there are enough.
@@ -68,8 +69,8 @@ const euro = (cents: number) => `€${Math.round(cents / 100).toLocaleString("nl
 export function BookedAdsChart({ days, initial, stale }: { days: DayPoint[]; initial: "day" | "week"; stale: React.ReactNode }) {
   const [step, setStep] = useState<Step>(initial);
   const bars = group(days, step);
-  const maxSeats = Math.max(1, ...bars.map((b) => b.seats));
-  const maxSpend = Math.max(1, ...bars.map((b) => b.spendCents ?? 0));
+  // One euro scale for both: the seats bar is what they paid, so a taller dark bar means more came in than the ads cost.
+  const maxCents = Math.max(1, ...bars.map((b) => Math.max(b.revenueCents, b.spendCents ?? 0)));
   const axisEvery = Math.max(1, Math.ceil(bars.length / 8));
   const thin = bars.length > 40;
   const every = Math.max(1, Math.ceil(bars.length / (thin ? 12 : MAX_LABELS)));
@@ -113,7 +114,7 @@ export function BookedAdsChart({ days, initial, stale }: { days: DayPoint[]; ini
           </span>
           <CsvButton
             filename={`geboekt-advertenties-per-${step === "day" ? "dag" : step === "week" ? "week" : "maand"}`}
-            rows={[[step === "day" ? "Dag" : step === "week" ? "Week van" : "Maand", "Plekken", "Advertenties (€)"], ...bars.map((b) => [b.key, b.seats, b.spendCents === null ? null : b.spendCents / 100])]}
+            rows={[[step === "day" ? "Dag" : step === "week" ? "Week van" : "Maand", "Plekken", "Omzet plekken (€)", "Advertenties (€)"], ...bars.map((b) => [b.key, b.seats, b.revenueCents / 100, b.spendCents === null ? null : b.spendCents / 100])]}
           />
         </span>
       </div>
@@ -124,8 +125,8 @@ export function BookedAdsChart({ days, initial, stale }: { days: DayPoint[]; ini
         <>
           <div className={`mt-4 flex h-52 items-end ${thin ? "gap-px" : "gap-1"}`}>
             {bars.map((b, i) => {
-              const seatsH = (b.seats / maxSeats) * 100;
-              const spendH = ((b.spendCents ?? 0) / maxSpend) * 100;
+              const seatsH = (b.revenueCents / maxCents) * 100;
+              const spendH = ((b.spendCents ?? 0) / maxCents) * 100;
               const tall = Math.max(seatsH, spendH);
               const seatsBehind = seatsH >= spendH;
               const seatsBar = b.seats > 0 && (
@@ -146,7 +147,7 @@ export function BookedAdsChart({ days, initial, stale }: { days: DayPoint[]; ini
                 <div
                   key={b.key}
                   className={`group flex h-full min-w-0 flex-1 flex-col justify-end ${b.inRange ? "" : "opacity-35"} ${b.spendCents === null ? "rounded-t-[3px] bg-wine/[0.04]" : ""}`}
-                  title={`${fullLabel(b.key, step)}: ${b.seats} plekken · ${b.spendCents === null ? "advertenties niet ingelezen" : `${euro(b.spendCents)} advertenties`}`}
+                  title={`${fullLabel(b.key, step)}: ${b.seats} plekken (${euro(b.revenueCents)}) · ${b.spendCents === null ? "advertenties niet ingelezen" : `${euro(b.spendCents)} advertenties`}`}
                 >
                   <div className={`relative z-10 mb-1 flex justify-center whitespace-nowrap text-[10px] leading-tight tabular-nums ${labelled(i) ? "" : "invisible group-hover:visible"}`}>
                     <div className="rounded bg-beige/90 px-0.5 text-center">

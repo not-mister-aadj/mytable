@@ -89,7 +89,7 @@ export type CityRangeRow = {
 /** Guests by the month of their first Sunday at the table, and how many booked another Sunday. */
 export type CohortRow = { month: string; guests: number; back30: number; back60: number; back90: number; backEver: number; matured: number };
 /** One day or one week (day is its first day). spendCents is null where the ad costs were not read in yet. */
-export type DayPoint = { day: string; inRange: boolean; seats: number; spendCents: number | null };
+export type DayPoint = { day: string; inRange: boolean; seats: number; revenueCents: number; spendCents: number | null };
 /** recent: seats sold for it in the last 14 days. */
 export type UpcomingRow = { id: string; city: string; date: string; sold: number; capacity: number; daysLeft: number; recent: number };
 /** promoters/detractors over answered make the NPS; spendAvg is the middle of the ranges, in euros. */
@@ -627,8 +627,8 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
   const seriesStart = start < yearBack ? start : yearBack;
   const seriesRows =
     seriesStart < seriesEnd
-      ? await q<{ day: string; seats: number }>(sql`
-    select to_char(d, 'YYYY-MM-DD') as day, coalesce(sum(b.seats), 0)::int as seats
+      ? await q<{ day: string; seats: number; revenue: number }>(sql`
+    select to_char(d, 'YYYY-MM-DD') as day, coalesce(sum(b.seats), 0)::int as seats, coalesce(sum(b.amount_cents), 0)::int as revenue
     from generate_series(least(date_trunc('month', ${seriesStart}::date), date_trunc('week', ${seriesStart}::date)), ${addDays(seriesEnd, -1)}::date, interval '1 day') d
     left join bookings b on b.payment_status = 'paid' and b.amount_cents > 0 and (b.created_at at time zone ${tz})::date = d::date
     group by 1 order by 1`)
@@ -638,6 +638,7 @@ export async function getBoardData(range: Range, bucket: Bucket = "month"): Prom
     day: r.day,
     inRange: r.day >= start && r.day < end,
     seats: r.seats,
+    revenueCents: r.revenue,
     spendCents: !adSpendThrough || r.day > adSpendThrough ? null : (spendByDay.get(r.day) ?? 0),
   }));
   const rangeSpend = spendKnown ? (cur.spend ?? 0) : null;

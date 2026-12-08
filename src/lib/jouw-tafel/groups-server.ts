@@ -125,6 +125,8 @@ export type BoardGuest = {
   /** Ladies only: "strict", or "mixed_ok" when a mixed table is fine if it
    * does not work out; null without the wish. */
   ladies: "strict" | "mixed_ok" | null;
+  /** "v" or "m" when the guest told us (customers.gender); null otherwise. */
+  gender: "v" | "m" | null;
   groupId: string | null;
   /** The bar a member picked when booking; null without a pick. */
   preferredVenueId: string | null;
@@ -198,6 +200,7 @@ type GuestRow = {
   cancel_note: string | null;
   earlier: number;
   quiz: unknown;
+  gender: string | null;
 };
 
 /** One Sunday Table with its venues, groups and paid guests (a 2-seat
@@ -233,7 +236,10 @@ export async function loadEventBoard(eventId: string, now = Date.now()): Promise
                where p.customer_id = b.customer_id and p.payment_status = 'paid'
                  and pe.starts_at < ${event.startsAt.toISOString()}::timestamptz)::int as earlier,
              (select u.raw_user_meta_data -> ${QUIZ_METADATA_KEY} from auth.users u
-               where lower(u.email) = lower(b.email) limit 1) as quiz
+               where lower(u.email) = lower(b.email) limit 1) as quiz,
+             (select c.gender from customers c
+               where c.id = b.customer_id or c.email_normalized = lower(trim(b.email))
+               order by (c.id = b.customer_id) desc limit 1) as gender
       from bookings b
       where b.event_id = ${eventId}
         and b.payment_status = 'paid'
@@ -275,6 +281,7 @@ export async function loadEventBoard(eventId: string, now = Date.now()): Promise
       language: answers.language ?? g.table_language_preference ?? null,
       dietary: g.dietary_notes?.trim() || null,
       ladies: girlsOnlyWish(answers),
+      gender: (g.gender ?? answers.gender) === "female" ? "v" : (g.gender ?? answers.gender) === "male" ? "m" : null,
       groupId: g.group_id,
       preferredVenueId: g.preferred_venue_id,
       email: g.email,

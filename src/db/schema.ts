@@ -173,6 +173,8 @@ export const customers = pgTable(
     /** Where they came from when the customer was created, set once. */
     attribution: jsonb("attribution").$type<Attribution>(),
     language: text("language"),
+    /** "female" | "male" | "other" | "unspecified", asked once with the intro questions (drizzle/0081). */
+    gender: text("gender"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

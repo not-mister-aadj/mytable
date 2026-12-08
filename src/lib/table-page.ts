@@ -4,7 +4,7 @@ import { getDb } from "@/db/index";
 import { bookings, eventGroups, eventVenues, events, venues } from "@/db/schema";
 import { sundayTableLpCityPath, sundayTableLpPath, type Locale } from "@/i18n/config";
 import { hasSundaySocialCityPage, sundaySocialSlugFromCity } from "@/lib/sunday-social-cities";
-import { getTokenSecrets, hasOpenIntroAnswer, isIntroConversationStyle, isIntroWine, type IntroWine, type SundayTableIntro } from "@/lib/sunday-table-intro";
+import { getTokenSecrets, hasOpenIntroAnswer, isIntroConversationStyle, isIntroWine, loadCustomerGender, type IntroWine, type SundayTableIntro } from "@/lib/sunday-table-intro";
 import { tableLanguage } from "@/lib/jouw-tafel/groups-logic";
 import { canReschedule } from "@/lib/jouw-tafel/reschedule-logic";
 import { amsterdamDateIso } from "@/lib/sunday-wine-table";
@@ -280,6 +280,8 @@ export async function loadTablePage(bookingId: string, now = Date.now()): Promis
         intoNow: booking.introIntoNow ?? "",
         plusOneName: booking.introPlusOneName ?? "",
         shareConsent: booking.introShareConsent,
+        // Asked once: the form leaves the question out when we know it.
+        gender: await loadCustomerGender(booking.email).catch(() => null),
       },
       plusOne: booking.seats >= 2 ? parsePlusOneAnswers(booking.introPlusOne) : null,
     },

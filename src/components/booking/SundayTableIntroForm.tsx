@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import type { Locale } from "@/i18n/config";
 import type {
   IntroConversationStyle,
+  IntroGender,
   IntroWine,
   SundayTableIntro,
 } from "@/lib/sunday-table-intro";
@@ -26,6 +27,8 @@ const copy = {
     wines: { red: "Rood", white: "Wit", bubbles: "Bubbels" },
     intoNow: "Waar ben je nu helemaal into?",
     intoNowPlaceholder: "bijv. padel, een serie, Spaans leren",
+    gender: "Hoe identificeer je jezelf?",
+    genders: { female: "Vrouw", male: "Man", other: "Anders", unspecified: "Zeg ik liever niet" },
     privacy: "Je voornaam en antwoorden delen we alleen met je tafelgenoten.",
     save: "Opslaan",
     saving: "Opslaan…",
@@ -70,6 +73,8 @@ const copy = {
     wines: { red: "Red", white: "White", bubbles: "Bubbles" },
     intoNow: "What are you really into right now?",
     intoNowPlaceholder: "e.g. padel, a series, learning Spanish",
+    gender: "How do you identify?",
+    genders: { female: "Woman", male: "Man", other: "Other", unspecified: "Prefer not to say" },
     privacy: "We only share your first name and answers with your tablemates.",
     save: "Save",
     saving: "Saving…",
@@ -103,7 +108,7 @@ const copy = {
 const inputClass =
   "mt-1.5 w-full rounded-xl border border-wine/15 bg-white px-3.5 py-2.5 text-sm text-wine shadow-sm transition placeholder:text-wine/35 focus:border-burgundy/40 focus:outline-none focus:ring-2 focus:ring-burgundy/10";
 
-/** A row of three toggle buttons; clicking the selected one clears it. */
+/** A row of toggle buttons (three, or four in two rows on a phone); clicking the selected one clears it. */
 function ChoiceRow<T extends string>({
   label,
   options,
@@ -118,7 +123,7 @@ function ChoiceRow<T extends string>({
   return (
     <div>
       <span className="block text-sm font-medium text-wine">{label}</span>
-      <div className="mt-1.5 grid grid-cols-3 gap-2">
+      <div className={`mt-1.5 grid gap-2 ${options.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
         {options.map((option) => (
           <button
             key={option.value}
@@ -184,6 +189,9 @@ export function SundayTableIntroForm({
   const [wine, setWine] = useState<IntroWine | null>(initial?.wine ?? null);
   const [intoNow, setIntoNow] = useState(initial?.intoNow ?? "");
   const [plusOneName, setPlusOneName] = useState(initial?.plusOneName ?? "");
+  // Asked once: only while we do not know it yet; kept on the person, not shown to the table.
+  const [askGender, setAskGender] = useState(!initial?.gender);
+  const [gender, setGender] = useState<IntroGender | null>(null);
   // Manual version: the booking typed in by the guest, once it is found.
   const [found, setFound] = useState<{
     reservationCode: string;
@@ -233,6 +241,7 @@ export function SundayTableIntroForm({
       setFavoriteSpot((v) => v || saved.favoriteSpot);
       setIntoNow((v) => v || saved.intoNow);
       setPlusOneName((v) => v || saved.plusOneName);
+      if (saved.gender) setAskGender(false);
     } catch {
       // Not critical: saving still checks the number and email itself.
       // Allow another try with the same values.
@@ -295,6 +304,7 @@ export function SundayTableIntroForm({
             intoNow,
             plusOneName,
             shareConsent: true,
+            ...(askGender && gender ? { gender } : {}),
           },
         }),
       });
@@ -504,6 +514,17 @@ export function SundayTableIntroForm({
                   className={inputClass}
                 />
               </label>
+              {askGender ? (
+                <ChoiceRow
+                  label={t.gender}
+                  options={(["female", "male", "other", "unspecified"] as const).map((value) => ({
+                    value,
+                    label: t.genders[value],
+                  }))}
+                  selected={gender}
+                  onSelect={setGender}
+                />
+              ) : null}
             </div>
 
             {showPlusOne ? (

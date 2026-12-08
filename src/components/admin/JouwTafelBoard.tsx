@@ -145,8 +145,9 @@ export function JouwTafelBoard({
           onClick={() => setOpenGuest(g.bookingId)}
           className="min-w-0 flex-1 truncate text-left text-wine underline-offset-4 hover:text-burgundy hover:underline"
         >
-          <span className="font-medium">{g.name}</span>
+          <span className="font-medium" title={g.name}>{g.name.trim().split(/\s+/)[0]}</span>
           {g.age !== null ? <span className="text-wine/55"> {g.age}</span> : null}
+          {g.gender ? <span className={g.gender === "v" ? "text-rose-deep" : "text-sky-700"}> {g.gender}</span> : null}
           {g.seats > 1 ? <span className="text-wine/55"> +{g.plusOneName ?? g.seats - 1}</span> : null}
         </button>
         <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
@@ -186,12 +187,14 @@ export function JouwTafelBoard({
       return h ? [...h.reported, ...h.reportedBy].some((n) => names.has(n.trim().split(/\s+/)[0])) : false;
     });
     const ages = guests.map((g) => g.age).filter((a): a is number => a !== null);
+    const women = guests.filter((g) => g.gender === "v").length;
+    const men = guests.filter((g) => g.gender === "m").length;
     const introOpen = guests.filter((g) => !g.intro.shared).length;
     // Guest score: the average of who has one (unknown counts as nothing), and whether an anchor sits here.
     const scored = guests.map((g) => g.score).filter((x): x is NonNullable<typeof x> => x !== null);
     const avgScore = scored.length ? Math.round(scored.reduce((n, x) => n + x.score, 0) / scored.length) : null;
     const anchor = guests.some((g) => g.score?.anchor);
-    return { guests, seats, warning, lang, clash, ages, introOpen, avgScore, anchor, problem: Boolean(warning || lang?.clash || clash) };
+    return { guests, seats, warning, lang, clash, ages, women, men, introOpen, avgScore, anchor, problem: Boolean(warning || lang?.clash || clash) };
   }
 
   function groupCard(groupId: string, number: number, venueLabel: string) {
@@ -218,7 +221,10 @@ export function JouwTafelBoard({
             <span className={s.warning ? "font-semibold text-burgundy" : "text-wine/55"}>
               {s.seats}/{GROUP_TARGET}
             </span>
-            <span className="truncate text-wine/55">{range}</span>
+            <span className="truncate text-wine/55">
+              {range}
+              {s.women || s.men ? `${range ? " · " : ""}${s.women}v ${s.men}m` : ""}
+            </span>
             {s.lang ? <span className={s.lang.clash ? "font-semibold text-burgundy" : "text-wine/55"}>{s.lang.clash ? "NL/EN" : s.lang.language === "en" ? "EN" : "NL"}</span> : null}
             <span className="flex-1" />
             {s.avgScore !== null ? (

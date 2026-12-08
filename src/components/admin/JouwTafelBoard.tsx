@@ -54,6 +54,7 @@ export function JouwTafelBoard({
   calendarHref,
   tablePageHref,
   tablePages = {},
+  attendance = {},
   embedded = false,
 }: {
   board: EventBoard;
@@ -61,6 +62,8 @@ export function JouwTafelBoard({
   tablePageHref: string;
   /** Each guest's own table page, by booking id. */
   tablePages?: Record<string, string>;
+  /** "Kom je zondag?": "komt" after "Ja, ik kom", "open" when the mail went and no yes yet. Members and guests not mailed yet are left out. */
+  attendance?: Record<string, "komt" | "open">;
   /** Shown as a tab on the Sunday page, which has its own heading. */
   embedded?: boolean;
 }) {
@@ -74,7 +77,7 @@ export function JouwTafelBoard({
   const [newVenue, setNewVenue] = useState(board.venueChoices[0]?.id ?? "");
   const [openGuest, setOpenGuest] = useState<string | null>(null);
   const [openVenue, setOpenVenue] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"all" | "problems" | "intro" | "unassigned">("all");
+  const [filter, setFilter] = useState<"all" | "problems" | "intro" | "noYes" | "unassigned">("all");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const { event } = board;
 
@@ -87,6 +90,8 @@ export function JouwTafelBoard({
   const seatsIn = (groupId: string | null) => byGroup(groupId).reduce((n, g) => n + g.seats, 0);
   const unassignedSeats = seatsIn(null);
   const introOpenCount = coming.filter((g) => !g.intro.shared).length;
+  const noYesCount = coming.filter((g) => attendance[g.bookingId] === "open").length;
+  const confirmMailSent = Object.keys(attendance).length > 0;
 
   function run(action: () => Promise<void>, revert?: () => void) {
     setError(null);
@@ -130,7 +135,7 @@ export function JouwTafelBoard({
     const h = history[g.bookingId];
     const match = h ? [...new Set([...h.wants, ...h.wantedBy])] : [];
     const clash = h ? [...new Set([...h.reported, ...h.reportedBy])] : [];
-    const dim = filter === "intro" && g.intro.shared;
+    const dim = (filter === "intro" && g.intro.shared) || (filter === "noYes" && attendance[g.bookingId] !== "open");
     return (
       <li
         key={g.bookingId}
@@ -151,6 +156,11 @@ export function JouwTafelBoard({
           {g.seats > 1 ? <span className="text-wine/55"> +{g.plusOneName ?? g.seats - 1}</span> : null}
         </button>
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px]">
+          {attendance[g.bookingId] === "komt" ? (
+            <span className="font-semibold text-emerald-700">komt</span>
+          ) : attendance[g.bookingId] === "open" ? (
+            <span className="text-wine/40">nog geen ja</span>
+          ) : null}
           {clash.length ? <span className="rounded bg-red-100 px-1.5 font-semibold text-red-900" title={clash.join(", ")}>niet met {clash[0]}</span> : null}
           {(h?.missed ?? 0) > 0 ? <span className="rounded bg-red-600 px-1.5 font-semibold text-white">{h!.missed}× gemist</span> : null}
           {match.length ? (
@@ -365,6 +375,7 @@ export function JouwTafelBoard({
             ["all", "Alles", 0],
             ["problems", `${problemCount} let op`, problemCount],
             ["intro", `${introOpenCount} intro open`, introOpenCount],
+            ...(confirmMailSent ? ([["noYes", `${noYesCount} nog geen ja`, noYesCount]] as const) : []),
             ["unassigned", `${unassignedSeats} niet ingedeeld`, unassignedSeats],
           ] as const
         ).map(([key, label, count]) => (
@@ -399,7 +410,7 @@ export function JouwTafelBoard({
         </button>
       </div>
 
-      {filter === "all" || filter === "unassigned" || filter === "intro" ? (
+      {filter === "all" || filter === "unassigned" || filter === "intro" || filter === "noYes" ? (
         <section
           {...dropZone(UNASSIGNED)}
           className={`rounded-2xl border border-dashed p-3 transition ${
@@ -423,6 +434,7 @@ export function JouwTafelBoard({
               if (filter === "unassigned") return false;
               if (filter === "problems") return groupState(g.id).problem;
               if (filter === "intro") return groupState(g.id).introOpen > 0;
+              if (filter === "noYes") return byGroup(g.id).some((x) => attendance[x.bookingId] === "open");
               return true;
             });
           return (

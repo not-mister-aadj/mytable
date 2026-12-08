@@ -19,7 +19,7 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { adminPath, getSiteUrl, resolveHostname } from "@/lib/admin-url";
 import { SundayMailTimeline } from "@/components/admin/SundayMailTimeline";
 import { loadSundayTimeline } from "@/lib/admin/mail-overview";
-import { defaultScheduleAt, mailBlocker, type ScheduledMail } from "@/lib/admin/sunday-mails";
+import { defaultScheduleAt, loadSundayMailContext, mailBlocker, type ScheduledMail } from "@/lib/admin/sunday-mails";
 import { JOUW_TAFEL_TYPE, SUNDAY_SOCIAL_TYPE } from "@/lib/event-concepts";
 import { formatEventAdminListDate } from "@/lib/event-datetime-local";
 import { getEventTicketsData } from "@/lib/event-tickets-data";
@@ -223,15 +223,24 @@ function VenueAnswersPanel({ summary, music }: { summary: VenueAnswersSummary; m
 async function SeatingTab({ eventId, hostname, publicUrl }: { eventId: string; hostname: string; publicUrl: string }) {
   const board = await loadEventBoard(eventId);
   if (!board) return <p className="text-sm text-wine/60">Deze zondag heeft geen tafelindeling.</p>;
-  const [tablePages, history] = await Promise.all([
+  const [tablePages, history, mailCtx] = await Promise.all([
     Promise.all(board.guests.map(async (g) => [g.bookingId, await tablePageUrl(g.bookingId, "nl", getSiteUrl())] as const)).then(Object.fromEntries),
     historyFor(eventId, new Date(board.event.startsAt)),
+    loadSundayMailContext(eventId).catch(() => null),
   ]);
+  // "Kom je zondag?": who said yes, and who got it without a yes yet (members never get it).
+  const attendance: Record<string, "komt" | "open"> = {};
+  for (const g of mailCtx?.guests ?? []) {
+    if (g.member) continue;
+    if (g.confirmed) attendance[g.bookingId] = "komt";
+    else if (g.sentConfirm) attendance[g.bookingId] = "open";
+  }
   return (
     <GuestHistoryProvider value={history}>
       <JouwTafelBoard
         board={board}
         tablePages={tablePages}
+        attendance={attendance}
         embedded
         calendarHref={adminPath(`/jouw-tafel/kalender?maand=${board.event.startsAt.slice(0, 7)}`, hostname)}
         tablePageHref={publicUrl}

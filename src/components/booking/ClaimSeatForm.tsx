@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { claimSeatAction } from "@/app/[locale]/plek-overnemen/[token]/actions";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 
 type Copy = {
   name: string;
@@ -68,6 +69,7 @@ export function ClaimSeatForm({
       <label className="block text-xs font-semibold text-wine/70">
         {copy.email}
         <input id="claim-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" className={field} />
+        <EmailTypoHint email={email} onFix={setEmail} locale={locale} className="mt-1.5 font-normal" />
       </label>
       <label className="block text-xs font-semibold text-wine/70">
         {copy.birthDate}

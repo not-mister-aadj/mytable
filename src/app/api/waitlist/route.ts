@@ -16,6 +16,7 @@ import type { WaitlistPreferences } from "@/i18n/waitlist-page.types";
 import { getSiteUrl } from "@/lib/env";
 import { normalizeWaitlistCities } from "@/lib/waitlist-city";
 import { sanitizeQuizState } from "@/lib/jouw-tafel/quiz-logic";
+import { blockedEmailTypo } from "@/lib/email-typo";
 
 const TICKET_PRICE_IDS = new Set([
   "under_5",
@@ -254,6 +255,14 @@ export async function POST(request: Request) {
   if (!email || cities.length === 0) {
     return NextResponse.json(
       { error: "Email and at least one city are required." },
+      { status: 400 },
+    );
+  }
+
+  const emailFix = blockedEmailTypo(email);
+  if (emailFix) {
+    return NextResponse.json(
+      { error: locale === "en" ? `Check your email address: did you mean ${emailFix}?` : `Check je e-mailadres: bedoel je ${emailFix}?`, emailFix },
       { status: 400 },
     );
   }

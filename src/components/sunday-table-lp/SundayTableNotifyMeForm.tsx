@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import type { Locale } from "@/i18n/config";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 
 export function SundayTableNotifyMeForm({
   eventId,
@@ -93,6 +94,8 @@ export function SundayTableNotifyMeForm({
           </button>
         </form>
       )}
+
+      {status !== "done" ? <EmailTypoHint email={email} onFix={setEmail} locale={locale} className="mt-3 text-center" /> : null}
 
       {askBirthDate && status !== "done" ? (
         <p className="mt-3 text-xs leading-relaxed text-wine/60">

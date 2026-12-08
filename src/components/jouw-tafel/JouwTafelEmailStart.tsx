@@ -13,6 +13,7 @@ import {
 } from "@/lib/jouw-tafel/auth-logic";
 import { trackEmailStartEvent } from "@/lib/posthog/analytics";
 import { PostHogEvents } from "@/lib/posthog/events";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 
 const primaryButton =
   "cta-lift cta-lift-burgundy inline-flex min-h-[3.25rem] w-full items-center justify-center rounded-full bg-burgundy px-8 text-xs font-semibold uppercase tracking-[0.16em] text-cream shadow-[0_14px_34px_rgba(90,15,27,0.28)] transition hover:bg-wine focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burgundy focus-visible:ring-offset-2 focus-visible:ring-offset-cream disabled:cursor-wait disabled:opacity-70";
@@ -140,6 +141,16 @@ export function JouwTafelEmailStart({
           aria-invalid={fieldMessage ? true : undefined}
           aria-describedby={fieldMessage ? "jt-start-email-error" : undefined}
           className={`${inputBase} ${fieldMessage ? inputBad : inputOk}`}
+        />
+        <EmailTypoHint
+          email={email}
+          locale={locale}
+          className="mt-2"
+          onFix={(fixed) => {
+            setEmail(fixed);
+            setFieldError(null);
+            setFailed(false);
+          }}
         />
         {fieldMessage ? (
           <p

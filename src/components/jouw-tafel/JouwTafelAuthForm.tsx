@@ -28,6 +28,7 @@ import {
   validateAuthEmail,
   type EmailFieldError,
 } from "@/lib/jouw-tafel/auth-logic";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 
 export type AuthScreen = "signup" | "login";
 
@@ -757,6 +758,16 @@ export function JouwTafelAuthForm({
           aria-invalid={fieldMessage || formError === "unknown_email" ? true : undefined}
           aria-describedby={fieldMessage || formError === "unknown_email" ? "jt-auth-email-error" : undefined}
           className={`${inputBase} ${fieldMessage || formError === "unknown_email" ? inputBad : inputOk}`}
+        />
+        <EmailTypoHint
+          email={email}
+          locale={locale}
+          className="mt-2"
+          onFix={(fixed) => {
+            setEmail(fixed);
+            setFieldError(null);
+            setFormError(null);
+          }}
         />
         {fieldMessage ? <InlineError id="jt-auth-email-error" message={fieldMessage} attempt={errorAttempt} /> : null}
         {formError === "unknown_email" ? (

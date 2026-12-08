@@ -8,6 +8,7 @@ import { SundayTableIntroForm } from "@/components/booking/SundayTableIntroForm"
 import type { Locale } from "@/i18n/config";
 import type { IntroWine, SundayTableIntro } from "@/lib/sunday-table-intro";
 import type { PlusOneAnswers } from "@/lib/table-page";
+import { EmailTypoHint } from "@/components/ui/EmailTypoHint";
 
 /** Not filled in yet (no open question answered): the intro form first, with
  * what they did give, and the table right after saving. */
@@ -505,6 +506,7 @@ export function SeatFixed({
                 <label className="mt-3 block text-xs font-semibold text-wine/70">
                   {copy.email}
                   <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" className={seatField} />
+                  <EmailTypoHint email={email} onFix={setEmail} locale={locale} className="mt-1.5 font-normal" />
                 </label>
                 <div className="mt-5 flex flex-wrap items-center gap-3">
                   <button type="submit" disabled={pending} className={solid}>

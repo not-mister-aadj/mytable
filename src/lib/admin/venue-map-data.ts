@@ -1,0 +1,84 @@
+import { sql } from "drizzle-orm";
+import { getDb } from "@/db/index";
+
+/** One past Sunday at a bar: the month it fell in and the guests who came. */
+export type VenueMapEdition = { month: string; guests: number };
+
+export type VenueMapRow = {
+  id: string;
+  name: string;
+  city: string;
+  address: string | null;
+  imageUrl: string | null;
+  partner: boolean;
+  lat: number;
+  lng: number;
+  /** Past Sundays with at least one paid guest, oldest first. */
+  editions: VenueMapEdition[];
+  firstAt: string;
+  lastAt: string;
+  /** Average bar rating from feedback (1 to 5) and how many rated it. */
+  stars: number | null;
+  rated: number;
+  /** Feedback with a mood, and how many of those were "good" or "great". */
+  moods: number;
+  happy: number;
+  contactName: string | null;
+  email: string | null;
+};
+
+/**
+ * Every bar where a Sunday took place, for the map in Cijfers. Guests count
+ * where they really sat (as in partners-data): the bar they rated, else
+ * their group's bar, else the event's first bar. Bars without coordinates
+ * are left out.
+ */
+export async function getVenueMap(): Promise<VenueMapRow[]> {
+  const rows = (await getDb().execute(sql`
+    with seat as (
+      select b.seats, e.id as event_id, e.starts_at, f.venue_rating, f.mood,
+        b.no_show_at is null and b.cancelled_late_at is null as came,
+        coalesce(f.venue_id, g.venue_id,
+          (select ev.venue_id from event_venues ev where ev.event_id = e.id order by ev.position limit 1)) as venue_id
+      from bookings b
+      join events e on e.id = b.event_id
+      left join booking_feedback f on f.booking_id = b.id
+      left join event_groups g on g.id = b.group_id
+      where b.payment_status = 'paid' and b.lifecycle_status = 'active' and e.starts_at < now()
+    ),
+    held as (
+      select venue_id, event_id, min(starts_at) as starts_at,
+        coalesce(sum(seats) filter (where came), 0)::int as guests
+      from seat group by 1, 2
+    )
+    select v.id, v.name, v.city, v.address, v.image_url as "imageUrl", v.partner,
+      v.latitude::float as lat, v.longitude::float as lng,
+      (select json_agg(json_build_object(
+          'month', to_char(h.starts_at at time zone 'Europe/Amsterdam', 'YYYY-MM'),
+          'guests', h.guests) order by h.starts_at)
+        from held h where h.venue_id = v.id) as editions,
+      (select min(h.starts_at) from held h where h.venue_id = v.id) as "firstAt",
+      (select max(h.starts_at) from held h where h.venue_id = v.id) as "lastAt",
+      (select round(avg(s.venue_rating)::numeric, 1)::float from seat s where s.venue_id = v.id) as stars,
+      (select count(s.venue_rating)::int from seat s where s.venue_id = v.id) as rated,
+      (select count(s.mood)::int from seat s where s.venue_id = v.id) as moods,
+      (select count(*)::int from seat s where s.venue_id = v.id and s.mood in ('good', 'great')) as happy,
+      p.contact_name as "contactName", p.email
+    from venues v
+    left join lateral (
+      select op.contact_name, op.email from outreach_prospects op
+      where op.city = v.city and lower(op.name) like lower(v.name) || '%'
+      order by op.updated_at desc limit 1
+    ) p on true
+    where v.latitude is not null and v.longitude is not null
+      and exists (select 1 from held h where h.venue_id = v.id)
+    order by "firstAt"
+  `)) as unknown as (Omit<VenueMapRow, "firstAt" | "lastAt"> & { firstAt: Date | string; lastAt: Date | string })[];
+
+  return rows.map((r) => ({
+    ...r,
+    editions: r.editions ?? [],
+    firstAt: new Date(r.firstAt).toISOString(),
+    lastAt: new Date(r.lastAt).toISOString(),
+  }));
+}

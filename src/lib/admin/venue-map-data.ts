@@ -1,8 +1,14 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db/index";
 
-/** One past Sunday at a bar: the month it fell in and the guests who came. */
-export type VenueMapEdition = { month: string; guests: number };
+/**
+ * One past Sunday at a bar: the month it fell in, the guests who came, the
+ * customers who booked those seats and the extra seats they brought along.
+ */
+export type VenueMapEdition = { month: string; guests: number; customers: string[]; extra: number };
+
+/** The map counts Sundays from this date on. */
+export const VENUE_MAP_FROM = "2026-10-25";
 
 export type VenueMapRow = {
   id: string;
@@ -36,7 +42,7 @@ export type VenueMapRow = {
 export async function getVenueMap(): Promise<VenueMapRow[]> {
   const rows = (await getDb().execute(sql`
     with seat as (
-      select b.seats, e.id as event_id, e.starts_at, f.venue_rating, f.mood,
+      select b.seats, b.customer_id, e.id as event_id, e.starts_at, f.venue_rating, f.mood,
         b.no_show_at is null and b.cancelled_late_at is null as came,
         coalesce(f.venue_id, g.venue_id,
           (select ev.venue_id from event_venues ev where ev.event_id = e.id order by ev.position limit 1)) as venue_id
@@ -45,17 +51,20 @@ export async function getVenueMap(): Promise<VenueMapRow[]> {
       left join booking_feedback f on f.booking_id = b.id
       left join event_groups g on g.id = b.group_id
       where b.payment_status = 'paid' and b.lifecycle_status = 'active' and e.starts_at < now()
+        and e.starts_at >= (${VENUE_MAP_FROM}::date::timestamp at time zone 'Europe/Amsterdam')
     ),
     held as (
       select venue_id, event_id, min(starts_at) as starts_at,
-        coalesce(sum(seats) filter (where came), 0)::int as guests
+        coalesce(sum(seats) filter (where came), 0)::int as guests,
+        coalesce(json_agg(distinct customer_id) filter (where came and customer_id is not null), '[]') as customers,
+        coalesce(sum(seats - 1) filter (where came), 0)::int as extra
       from seat group by 1, 2
     )
     select v.id, v.name, v.city, v.address, v.image_url as "imageUrl", v.partner,
       v.latitude::float as lat, v.longitude::float as lng,
       (select json_agg(json_build_object(
           'month', to_char(h.starts_at at time zone 'Europe/Amsterdam', 'YYYY-MM'),
-          'guests', h.guests) order by h.starts_at)
+          'guests', h.guests, 'customers', h.customers, 'extra', h.extra) order by h.starts_at)
         from held h where h.venue_id = v.id) as editions,
       (select min(h.starts_at) from held h where h.venue_id = v.id) as "firstAt",
       (select max(h.starts_at) from held h where h.venue_id = v.id) as "lastAt",

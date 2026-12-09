@@ -67,7 +67,7 @@ export async function getVenueMap(): Promise<VenueMapRow[]> {
     from venues v
     left join lateral (
       select op.contact_name, op.email from outreach_prospects op
-      where op.city = v.city and lower(op.name) like lower(v.name) || '%'
+      where op.city = v.city and lower(op.name) like '%' || lower(v.name) || '%'
       order by op.updated_at desc limit 1
     ) p on true
     where v.latitude is not null and v.longitude is not null

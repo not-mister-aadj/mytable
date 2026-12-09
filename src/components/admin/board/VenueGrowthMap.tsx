@@ -138,9 +138,9 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
         filter: ["!", ["has", "point_count"]],
         paint: {
           "circle-radius": ["+", 6, ["*", 3, ["min", ["get", "editions"], 5]]],
-          "circle-color": ["case", ["get", "partner"], ["get", "color"], "#ffffff"],
+          "circle-color": ["case", ["any", ["get", "planned"], ["get", "partner"]], ["get", "color"], "#ffffff"],
           "circle-stroke-color": ["get", "color"],
-          "circle-stroke-width": ["case", ["get", "planned"], 2, ["get", "partner"], 2, 3],
+          "circle-stroke-width": ["case", ["any", ["get", "planned"], ["get", "partner"]], 2, 3],
           "circle-opacity": ["case", ["get", "planned"], 0.3, 0.9],
         },
       });

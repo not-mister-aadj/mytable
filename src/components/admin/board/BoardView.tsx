@@ -11,6 +11,8 @@ import { FeedbackTab } from "./FeedbackTab";
 import { GrowthChart } from "./GrowthChart";
 import type { Growth } from "@/lib/admin/growth-types";
 import { SnapshotButton } from "./SnapshotButton";
+import { VenueGrowthMap } from "./VenueGrowthMap";
+import type { VenueMapRow } from "@/lib/admin/venue-map-data";
 
 /** Cijfers: one period picker on top, used by every tab. Charts show all
  * history per week, month or quarter, with the chosen period highlighted. */
@@ -22,6 +24,7 @@ export const TABS = [
   { id: "marketing", label: "Marketing" },
   { id: "zondagen", label: "Zondagen" },
   { id: "feedback", label: "Feedback" },
+  { id: "kaart", label: "Kaart" },
 ] as const;
 export type Tab = (typeof TABS)[number]["id"];
 
@@ -1108,6 +1111,7 @@ export function BoardView({
   eventHref,
   waitlistHref,
   growth = null,
+  venueMap = null,
 }: {
   tab: Tab;
   range: Range;
@@ -1122,6 +1126,8 @@ export function BoardView({
   waitlistHref: string;
   /** All-time growth, for the Gasten tab. */
   growth?: Growth | null;
+  /** Every bar with a past Sunday, for the Kaart tab. */
+  venueMap?: VenueMapRow[] | null;
 }) {
   const presets: { label: string; r: Range }[] = [
     { label: "Deze maand", r: { from: now, to: now } },
@@ -1149,13 +1155,14 @@ export function BoardView({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-wine/45">Cijfers</p>
-            <h1 className="mt-1 font-serif text-4xl first-letter:uppercase text-burgundy">{rangeTitle(range)}</h1>
+            <h1 className="mt-1 font-serif text-4xl first-letter:uppercase text-burgundy">{tab === "kaart" ? "Onze zaken" : rangeTitle(range)}</h1>
           </div>
           <div className="no-print">
             <SnapshotButton />
           </div>
         </div>
 
+        {tab !== "kaart" ? (
         <div className="no-print flex flex-wrap items-center gap-2">
           {presets.map((p) => (
             <Link key={p.label} href={hrefs.range(p.r)} className={pill(p.r.from === range.from && p.r.to === range.to)}>
@@ -1197,6 +1204,7 @@ export function BoardView({
             </div>
           ) : null}
         </div>
+        ) : null}
 
         <nav className="no-print flex gap-1 overflow-x-auto border-b border-border-subtle">
           {TABS.map((t) => (
@@ -1219,6 +1227,8 @@ export function BoardView({
         ) : (
           <p className="text-sm text-wine/60">–</p>
         )
+      ) : tab === "kaart" ? (
+        venueMap ? <VenueGrowthMap venues={venueMap} now={now} /> : <p className="text-sm text-wine/60">–</p>
       ) : !data ? (
         <p className="text-sm text-wine/60">–</p>
       ) : tab === "verkoop" ? (

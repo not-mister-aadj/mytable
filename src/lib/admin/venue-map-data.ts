@@ -21,8 +21,10 @@ export type VenueMapRow = {
   lng: number;
   /** Past Sundays with at least one paid guest, oldest first. */
   editions: VenueMapEdition[];
-  firstAt: string;
-  lastAt: string;
+  firstAt: string | null;
+  lastAt: string | null;
+  /** The next Sunday planned at this bar, if any. */
+  nextAt: string | null;
   /** Average bar rating from feedback (1 to 5) and how many rated it. */
   stars: number | null;
   rated: number;
@@ -36,8 +38,8 @@ export type VenueMapRow = {
 /**
  * Every bar where a Sunday took place, for the map in Cijfers. Guests count
  * where they really sat (as in partners-data): the bar they rated, else
- * their group's bar, else the event's first bar. Bars without coordinates
- * are left out.
+ * their group's bar, else the event's first bar. Bars with only a planned
+ * Sunday are in too. Bars without coordinates are left out.
  */
 export async function getVenueMap(): Promise<VenueMapRow[]> {
   const rows = (await getDb().execute(sql`
@@ -68,6 +70,8 @@ export async function getVenueMap(): Promise<VenueMapRow[]> {
         from held h where h.venue_id = v.id) as editions,
       (select min(h.starts_at) from held h where h.venue_id = v.id) as "firstAt",
       (select max(h.starts_at) from held h where h.venue_id = v.id) as "lastAt",
+      (select min(e.starts_at) from events e join event_venues ev on ev.event_id = e.id
+        where ev.venue_id = v.id and e.starts_at >= now()) as "nextAt",
       (select round(avg(s.venue_rating)::numeric, 1)::float from seat s where s.venue_id = v.id) as stars,
       (select count(s.venue_rating)::int from seat s where s.venue_id = v.id) as rated,
       (select count(s.mood)::int from seat s where s.venue_id = v.id) as moods,
@@ -80,14 +84,23 @@ export async function getVenueMap(): Promise<VenueMapRow[]> {
       order by op.updated_at desc limit 1
     ) p on true
     where v.latitude is not null and v.longitude is not null
-      and exists (select 1 from held h where h.venue_id = v.id)
-    order by "firstAt"
-  `)) as unknown as (Omit<VenueMapRow, "firstAt" | "lastAt"> & { firstAt: Date | string; lastAt: Date | string })[];
+      and (exists (select 1 from held h where h.venue_id = v.id)
+        or exists (select 1 from events e join event_venues ev on ev.event_id = e.id
+          where ev.venue_id = v.id and e.starts_at >= now()))
+    order by "firstAt" nulls last
+  `)) as unknown as (Omit<VenueMapRow, "firstAt" | "lastAt" | "nextAt"> & {
+    firstAt: Date | string | null;
+    lastAt: Date | string | null;
+    nextAt: Date | string | null;
+  })[];
+
+  const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
 
   return rows.map((r) => ({
     ...r,
     editions: r.editions ?? [],
-    firstAt: new Date(r.firstAt).toISOString(),
-    lastAt: new Date(r.lastAt).toISOString(),
+    firstAt: iso(r.firstAt),
+    lastAt: iso(r.lastAt),
+    nextAt: iso(r.nextAt),
   }));
 }

@@ -62,8 +62,8 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
           const past = v.editions.filter((e) => e.month <= month);
           return { venue: v, editions: past.length, guests: past.reduce((sum, e) => sum + e.guests, 0) };
         })
-        .filter((s) => s.editions > 0),
-    [venues, month],
+        .filter((s) => s.editions > 0 || (s.venue.nextAt !== null && month === months[months.length - 1])),
+    [venues, month, months],
   );
   const totals = useMemo(() => {
     const customers = new Set<string>();
@@ -75,9 +75,10 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
         extra += e.extra;
       }
     }
+    const held = shown.filter((s) => s.editions > 0);
     return {
-      venues: shown.length,
-      cities: new Set(shown.map((s) => s.venue.city)).size,
+      venues: held.length,
+      cities: new Set(held.map((s) => s.venue.city)).size,
       editions: shown.reduce((sum, s) => sum + s.editions, 0),
       guests: shown.reduce((sum, s) => sum + s.guests, 0),
       unique: customers.size + extra,
@@ -102,8 +103,8 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
         cluster: true,
-        clusterRadius: 36,
-        clusterMaxZoom: 13,
+        clusterRadius: 30,
+        clusterMaxZoom: 14,
         clusterProperties: {
           color: [["coalesce", ["accumulated"], ["get", "color"]], ["get", "color"]],
         },
@@ -139,8 +140,8 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
           "circle-radius": ["+", 6, ["*", 3, ["min", ["get", "editions"], 5]]],
           "circle-color": ["case", ["get", "partner"], ["get", "color"], "#ffffff"],
           "circle-stroke-color": ["get", "color"],
-          "circle-stroke-width": ["case", ["get", "partner"], 2, 3],
-          "circle-opacity": 0.9,
+          "circle-stroke-width": ["case", ["get", "planned"], 2, ["get", "partner"], 2, 3],
+          "circle-opacity": ["case", ["get", "planned"], 0.3, 0.9],
         },
       });
       map.addLayer({
@@ -164,7 +165,7 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
         if (!feature || typeof clusterId !== "number" || feature.geometry.type !== "Point") return;
         const source = map.getSource("venues") as maplibregl.GeoJSONSource;
         const zoom = await source.getClusterExpansionZoom(clusterId);
-        map.easeTo({ center: feature.geometry.coordinates as [number, number], zoom: zoom + 0.5 });
+        map.easeTo({ center: feature.geometry.coordinates as [number, number], zoom: Math.max(zoom + 1, map.getZoom() + 1.5) });
       });
       map.on("mouseenter", "venue-clusters", () => {
         map.getCanvas().style.cursor = "pointer";
@@ -218,7 +219,13 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
       type: "FeatureCollection",
       features: shown.map((s) => ({
         type: "Feature" as const,
-        properties: { id: s.venue.id, editions: s.editions, partner: s.venue.partner, color: colorOf(s.venue.city) },
+        properties: {
+          id: s.venue.id,
+          editions: s.editions,
+          partner: s.venue.partner,
+          planned: s.editions === 0,
+          color: colorOf(s.venue.city),
+        },
         geometry: { type: "Point" as const, coordinates: [s.venue.lng, s.venue.lat] },
       })),
     });
@@ -314,9 +321,11 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
                   hovered.editions.reduce((sum, e) => sum + e.extra, 0)}
               </dd>
               <dt className="text-wine/55">Eerste</dt>
-              <dd>{dateLabel(hovered.firstAt)}</dd>
+              <dd>{hovered.firstAt ? dateLabel(hovered.firstAt) : "–"}</dd>
               <dt className="text-wine/55">Laatste</dt>
-              <dd>{dateLabel(hovered.lastAt)}</dd>
+              <dd>{hovered.lastAt ? dateLabel(hovered.lastAt) : "–"}</dd>
+              <dt className="text-wine/55">Gepland</dt>
+              <dd>{hovered.nextAt ? dateLabel(hovered.nextAt) : "–"}</dd>
               <dt className="text-wine/55">Sterren</dt>
               <dd className="tabular-nums">{hovered.stars === null ? "–" : `${hovered.stars.toLocaleString("nl-NL")} / 5 (${hovered.rated})`}</dd>
               <dt className="text-wine/55">Leuke middag</dt>
@@ -332,6 +341,10 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
         <span className="flex items-center gap-1.5">
           <span className="h-3 w-3 rounded-full border-2 border-wine/60 bg-white" />
           Geen partner meer
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-3 rounded-full border-2 border-wine/70 bg-wine/25" />
+          Gepland
         </span>
       </div>
     </div>

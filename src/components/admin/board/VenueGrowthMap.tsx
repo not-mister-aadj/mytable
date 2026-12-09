@@ -65,12 +65,24 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
         .filter((s) => s.editions > 0),
     [venues, month],
   );
-  const totals = {
-    venues: shown.length,
-    cities: new Set(shown.map((s) => s.venue.city)).size,
-    editions: shown.reduce((sum, s) => sum + s.editions, 0),
-    guests: shown.reduce((sum, s) => sum + s.guests, 0),
-  };
+  const totals = useMemo(() => {
+    const customers = new Set<string>();
+    let extra = 0;
+    for (const s of shown) {
+      for (const e of s.venue.editions) {
+        if (e.month > month) continue;
+        e.customers.forEach((c) => customers.add(c));
+        extra += e.extra;
+      }
+    }
+    return {
+      venues: shown.length,
+      cities: new Set(shown.map((s) => s.venue.city)).size,
+      editions: shown.reduce((sum, s) => sum + s.editions, 0),
+      guests: shown.reduce((sum, s) => sum + s.guests, 0),
+      unique: customers.size + extra,
+    };
+  }, [shown, month]);
   const byId = useMemo(() => new Map(venues.map((v) => [v.id, v])), [venues]);
 
   useEffect(() => {
@@ -85,11 +97,44 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.on("load", () => {
-      map.addSource("venues", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      const FONT = ["Montserrat SemiBold", "Open Sans Bold", "Noto Sans Regular"];
+      map.addSource("venues", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterRadius: 36,
+        clusterMaxZoom: 13,
+        clusterProperties: {
+          color: [["coalesce", ["accumulated"], ["get", "color"]], ["get", "color"]],
+        },
+      });
+      map.addSource("cities", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "venue-clusters",
+        type: "circle",
+        source: "venues",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-radius": ["+", 12, ["*", 3, ["min", ["get", "point_count"], 6]]],
+          "circle-color": ["get", "color"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+          "circle-opacity": 0.92,
+        },
+      });
+      map.addLayer({
+        id: "venue-cluster-count",
+        type: "symbol",
+        source: "venues",
+        filter: ["has", "point_count"],
+        layout: { "text-field": ["get", "point_count"], "text-font": FONT, "text-size": 14, "text-allow-overlap": true },
+        paint: { "text-color": "#ffffff" },
+      });
       map.addLayer({
         id: "venue-dots",
         type: "circle",
         source: "venues",
+        filter: ["!", ["has", "point_count"]],
         paint: {
           "circle-radius": ["+", 6, ["*", 3, ["min", ["get", "editions"], 5]]],
           "circle-color": ["case", ["get", "partner"], ["get", "color"], "#ffffff"],
@@ -98,9 +143,38 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
           "circle-opacity": 0.9,
         },
       });
+      map.addLayer({
+        id: "city-labels",
+        type: "symbol",
+        source: "cities",
+        maxzoom: 11,
+        layout: {
+          "text-field": ["get", "city"],
+          "text-font": FONT,
+          "text-size": 13,
+          "text-anchor": "bottom",
+          "text-offset": [0, -2.2],
+          "text-allow-overlap": true,
+        },
+        paint: { "text-color": ["get", "color"], "text-halo-color": "#ffffff", "text-halo-width": 2 },
+      });
+      map.on("click", "venue-clusters", async (e) => {
+        const feature = e.features?.[0];
+        const clusterId = feature?.properties?.cluster_id;
+        if (!feature || typeof clusterId !== "number" || feature.geometry.type !== "Point") return;
+        const source = map.getSource("venues") as maplibregl.GeoJSONSource;
+        const zoom = await source.getClusterExpansionZoom(clusterId);
+        map.easeTo({ center: feature.geometry.coordinates as [number, number], zoom: zoom + 0.5 });
+      });
+      map.on("mouseenter", "venue-clusters", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "venue-clusters", () => {
+        map.getCanvas().style.cursor = "";
+      });
       const bounds = new maplibregl.LngLatBounds();
       venues.forEach((v) => bounds.extend([v.lng, v.lat]));
-      map.fitBounds(bounds, { padding: 60, maxZoom: 9, duration: 0 });
+      map.fitBounds(bounds, { padding: 70, maxZoom: 12, duration: 0 });
       map.on("mousemove", "venue-dots", (e) => {
         const id = e.features?.[0]?.properties?.id;
         map.getCanvas().style.cursor = "pointer";
@@ -125,7 +199,21 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
 
   useEffect(() => {
     const source = mapRef.current?.getSource("venues") as maplibregl.GeoJSONSource | undefined;
-    if (!loaded || !source) return;
+    const citySource = mapRef.current?.getSource("cities") as maplibregl.GeoJSONSource | undefined;
+    if (!loaded || !source || !citySource) return;
+    const byCity = new Map<string, { lng: number; lat: number; n: number }>();
+    for (const s of shown) {
+      const c = byCity.get(s.venue.city) ?? { lng: 0, lat: 0, n: 0 };
+      byCity.set(s.venue.city, { lng: c.lng + s.venue.lng, lat: c.lat + s.venue.lat, n: c.n + 1 });
+    }
+    citySource.setData({
+      type: "FeatureCollection",
+      features: [...byCity].map(([city, c]) => ({
+        type: "Feature" as const,
+        properties: { city, color: colorOf(city) },
+        geometry: { type: "Point" as const, coordinates: [c.lng / c.n, c.lat / c.n] },
+      })),
+    });
     source.setData({
       type: "FeatureCollection",
       features: shown.map((s) => ({
@@ -153,16 +241,16 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
   if (venues.length === 0) return <p className="text-sm text-wine/60">–</p>;
 
   const hovered = hover ? byId.get(hover.id) : null;
-  const cities = [...new Set(venues.map((v) => v.city))];
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[
           { label: "Zaken", value: totals.venues },
           { label: "Steden", value: totals.cities },
           { label: "Edities", value: totals.editions },
-          { label: "Gasten aan tafel", value: totals.guests },
+          { label: "Gasten", value: totals.guests },
+          { label: "Unieke gasten", value: totals.unique },
         ].map((s) => (
           <div key={s.label} className="rounded-xl border border-border-subtle bg-beige/60 p-4">
             <p className="text-xs font-medium text-wine/55">{s.label}</p>
@@ -220,6 +308,11 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
               <dd className="tabular-nums">{hovered.editions.length}</dd>
               <dt className="text-wine/55">Gasten</dt>
               <dd className="tabular-nums">{hovered.editions.reduce((sum, e) => sum + e.guests, 0)}</dd>
+              <dt className="text-wine/55">Unieke gasten</dt>
+              <dd className="tabular-nums">
+                {new Set(hovered.editions.flatMap((e) => e.customers)).size +
+                  hovered.editions.reduce((sum, e) => sum + e.extra, 0)}
+              </dd>
               <dt className="text-wine/55">Eerste</dt>
               <dd>{dateLabel(hovered.firstAt)}</dd>
               <dt className="text-wine/55">Laatste</dt>
@@ -236,12 +329,6 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
       </div>
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-wine/70">
-        {cities.map((c) => (
-          <span key={c} className="flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded-full" style={{ background: colorOf(c) }} />
-            {c}
-          </span>
-        ))}
         <span className="flex items-center gap-1.5">
           <span className="h-3 w-3 rounded-full border-2 border-wine/60 bg-white" />
           Geen partner meer

@@ -1,6 +1,7 @@
 import {
   boolean,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -969,6 +970,12 @@ export const outreachProspects = pgTable(
     lastContactedAt: timestamp("last_contacted_at", { withTimezone: true }),
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
     notes: text("notes"),
+    lat: doublePrecision("lat"),
+    lng: doublePrecision("lng"),
+    /** goed, basis, geen or onbekend: what their own wine list looks like. */
+    wineList: text("wine_list"),
+    wineListNote: text("wine_list_note"),
+    wineListCheckedAt: timestamp("wine_list_checked_at", { withTimezone: true }),
     source: text("source").notNull().default("import"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

@@ -6,7 +6,7 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { adminPath, resolveHostname } from "@/lib/admin-url";
 import { FIRST_MONTH, currentMonth, getBoardData, shiftMonth } from "@/lib/admin/board-data";
 import { getGrowth } from "@/lib/admin/growth-data";
-import { getVenueMap } from "@/lib/admin/venue-map-data";
+import { getProspectMap, getVenueMap } from "@/lib/admin/venue-map-data";
 import type { Bucket, Range } from "@/lib/admin/board-data";
 import { loadFeedbackOverview } from "@/lib/admin/feedback-overview";
 import { GuestScoreBlock } from "@/components/admin/board/GuestScoreBlock";
@@ -58,12 +58,13 @@ export default async function AdminBoardPage({ searchParams }: Props) {
   };
 
   const feedbackWindow = { since: new Date(`${from}-01T00:00:00+01:00`), until: new Date(`${shiftMonth(to, 1)}-01T00:00:00+01:00`) };
-  const [data, feedback, growth, guestScore, venueMap] = await Promise.all([
+  const [data, feedback, growth, guestScore, venueMap, prospectMap] = await Promise.all([
     tab === "feedback" || tab === "kaart" ? null : getBoardData(range, bucket),
     tab === "feedback" ? loadFeedbackOverview(feedbackWindow, stad).catch(() => null) : null,
     tab === "gasten" ? getGrowth().catch(() => null) : null,
     tab === "feedback" ? loadGuestScoreStats().catch(() => null) : null,
     tab === "kaart" ? getVenueMap().catch(() => null) : null,
+    tab === "kaart" ? getProspectMap().catch(() => null) : null,
   ]);
   const posthogUrl = isPostHogAdminConfigured() ? getPostHogGrowthDashboardUrl() : null;
 
@@ -87,6 +88,7 @@ export default async function AdminBoardPage({ searchParams }: Props) {
         waitlistHref={adminPath("/priority-list", hostname)}
         growth={growth}
         venueMap={venueMap}
+        prospectMap={prospectMap}
       />
       {guestScore && tab === "feedback" ? <GuestScoreBlock data={guestScore} /> : null}
       {posthogUrl && tab === "marketing" ? (

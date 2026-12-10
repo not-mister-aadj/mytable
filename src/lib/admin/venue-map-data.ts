@@ -104,3 +104,37 @@ export async function getVenueMap(): Promise<VenueMapRow[]> {
     nextAt: iso(r.nextAt),
   }));
 }
+
+/** The cities we hold Sundays in: prospects elsewhere stay off the map. */
+const PROSPECT_CITIES = ["Rotterdam", "Den Haag", "Utrecht", "Amsterdam", "Eindhoven"];
+
+/** A bar from outreach that could host a Sunday: above 4 stars, with a wine list worth it, or one that said no. */
+export type ProspectMapRow = {
+  id: string;
+  name: string;
+  city: string;
+  address: string | null;
+  website: string | null;
+  lat: number;
+  lng: number;
+  /** goed, basis or onbekend. */
+  wineList: string;
+  wineListNote: string | null;
+  rating: string | null;
+  reviews: number | null;
+  status: string;
+};
+
+export async function getProspectMap(): Promise<ProspectMapRow[]> {
+  const rows = (await getDb().execute(sql`
+    select id, name, city, address, website, lat, lng, coalesce(wine_list, 'onbekend') as "wineList",
+      wine_list_note as "wineListNote", rating, reviews_count as reviews, status
+    from outreach_prospects
+    where lat is not null and lng is not null and status <> 'partner'
+      and city in (${sql.join(PROSPECT_CITIES.map((c) => sql`${c}`), sql`, `)})
+      and nullif(replace(rating, ',', '.'), '')::numeric > 4
+      and (coalesce(wine_list, 'onbekend') <> 'geen' or status = 'not_interested')
+    order by city, name
+  `)) as unknown as ProspectMapRow[];
+  return rows.map((r) => ({ ...r, lat: Number(r.lat), lng: Number(r.lng) }));
+}

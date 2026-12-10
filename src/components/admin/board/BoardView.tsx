@@ -12,7 +12,7 @@ import { GrowthChart } from "./GrowthChart";
 import type { Growth } from "@/lib/admin/growth-types";
 import { SnapshotButton } from "./SnapshotButton";
 import { VenueGrowthMap } from "./VenueGrowthMap";
-import type { VenueMapRow } from "@/lib/admin/venue-map-data";
+import type { ProspectMapRow, VenueMapRow } from "@/lib/admin/venue-map-data";
 
 /** Cijfers: one period picker on top, used by every tab. Charts show all
  * history per week, month or quarter, with the chosen period highlighted. */
@@ -1112,6 +1112,7 @@ export function BoardView({
   waitlistHref,
   growth = null,
   venueMap = null,
+  prospectMap = null,
 }: {
   tab: Tab;
   range: Range;
@@ -1128,6 +1129,8 @@ export function BoardView({
   growth?: Growth | null;
   /** Every bar with a past Sunday, for the Kaart tab. */
   venueMap?: VenueMapRow[] | null;
+  /** Outreach bars that could host a Sunday, for the Kaart tab. */
+  prospectMap?: ProspectMapRow[] | null;
 }) {
   const presets: { label: string; r: Range }[] = [
     { label: "Deze maand", r: { from: now, to: now } },
@@ -1228,7 +1231,7 @@ export function BoardView({
           <p className="text-sm text-wine/60">–</p>
         )
       ) : tab === "kaart" ? (
-        venueMap ? <VenueGrowthMap venues={venueMap} now={now} /> : <p className="text-sm text-wine/60">–</p>
+        venueMap ? <VenueGrowthMap venues={venueMap} prospects={prospectMap ?? []} now={now} /> : <p className="text-sm text-wine/60">–</p>
       ) : !data ? (
         <p className="text-sm text-wine/60">–</p>
       ) : tab === "verkoop" ? (

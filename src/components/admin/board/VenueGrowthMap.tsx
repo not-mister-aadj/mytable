@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { VenueMapRow } from "@/lib/admin/venue-map-data";
+import type { ProspectMapRow, VenueMapRow } from "@/lib/admin/venue-map-data";
 
 const CITY_COLORS: Record<string, string> = {
   Rotterdam: "#5A0F1B",
@@ -37,14 +37,25 @@ function monthsBetween(from: string, to: string): string[] {
   return out;
 }
 
-type Hover = { id: string; x: number; y: number; w: number; h: number };
+type Hover = { kind: "venue" | "prospect"; id: string; x: number; y: number; w: number; h: number };
 
-/** Every bar where a Sunday took place, on a map of the Netherlands, with a month slider to watch it grow. */
-export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: string }) {
+const NO = "#D0312D";
+const WINE_LABEL: Record<string, string> = { goed: "Goed", basis: "Basis", onbekend: "Onbekend", geen: "Geen" };
+const STATUS_LABEL: Record<string, string> = {
+  new: "Nog niet gemaild",
+  contacted: "Gemaild",
+  interested: "Geïnteresseerd",
+  not_interested: "Nee gezegd",
+};
+
+/** Every bar where a Sunday took place, on a map of the Netherlands, with a month slider to watch it grow.
+ * Outreach bars that could host one are drawn as rings, by how good their wine list is. */
+export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow[]; prospects: ProspectMapRow[]; now: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [hover, setHover] = useState<Hover | null>(null);
+  const [showProspects, setShowProspects] = useState(true);
 
   const months = useMemo(() => {
     const first = venues.reduce((min, v) => (v.editions[0] && v.editions[0].month < min ? v.editions[0].month : min), now);
@@ -85,6 +96,12 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
     };
   }, [shown, month]);
   const byId = useMemo(() => new Map(venues.map((v) => [v.id, v])), [venues]);
+  // A prospect at the same spot as one of our bars is that bar: leave it out.
+  const openProspects = useMemo(
+    () => prospects.filter((p) => !venues.some((v) => Math.hypot((v.lat - p.lat) * 111_000, (v.lng - p.lng) * 69_000) < 40)),
+    [prospects, venues],
+  );
+  const prospectById = useMemo(() => new Map(openProspects.map((p) => [p.id, p])), [openProspects]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -110,6 +127,29 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
         },
       });
       map.addSource("cities", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("prospects", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "prospect-rings",
+        type: "circle",
+        source: "prospects",
+        filter: ["!", ["get", "no"]],
+        paint: {
+          "circle-radius": ["match", ["get", "wine"], "goed", 6, "basis", 4.5, 4],
+          "circle-color": "#ffffff",
+          "circle-opacity": ["match", ["get", "wine"], "onbekend", 0, 0.85],
+          "circle-stroke-color": ["match", ["get", "wine"], "onbekend", "#9A8B84", ["get", "color"]],
+          "circle-stroke-width": ["match", ["get", "wine"], "goed", 2.5, 1.25],
+          "circle-stroke-opacity": ["match", ["get", "wine"], "goed", 1, 0.75],
+        },
+      });
+      map.addLayer({
+        id: "prospect-no",
+        type: "symbol",
+        source: "prospects",
+        filter: ["get", "no"],
+        layout: { "text-field": "×", "text-font": FONT, "text-size": 20, "text-allow-overlap": true, "text-ignore-placement": true },
+        paint: { "text-color": NO, "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+      });
       map.addLayer({
         id: "venue-clusters",
         type: "circle",
@@ -181,13 +221,32 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
         map.getCanvas().style.cursor = "pointer";
         if (typeof id === "string") {
           const canvas = map.getCanvas();
-          setHover({ id, x: e.point.x, y: e.point.y, w: canvas.clientWidth, h: canvas.clientHeight });
+          setHover({ kind: "venue", id, x: e.point.x, y: e.point.y, w: canvas.clientWidth, h: canvas.clientHeight });
         }
       });
       map.on("mouseleave", "venue-dots", () => {
         map.getCanvas().style.cursor = "";
         setHover(null);
       });
+      for (const layer of ["prospect-rings", "prospect-no"]) {
+        map.on("mousemove", layer, (e) => {
+          const id = e.features?.[0]?.properties?.id;
+          map.getCanvas().style.cursor = "pointer";
+          if (typeof id === "string") {
+            const canvas = map.getCanvas();
+            setHover({ kind: "prospect", id, x: e.point.x, y: e.point.y, w: canvas.clientWidth, h: canvas.clientHeight });
+          }
+        });
+        map.on("mouseleave", layer, () => {
+          map.getCanvas().style.cursor = "";
+          setHover(null);
+        });
+        map.on("click", layer, (e) => {
+          const id = e.features?.[0]?.properties?.id;
+          const site = typeof id === "string" ? prospectById.get(id)?.website : null;
+          if (site) window.open(site, "_blank", "noopener");
+        });
+      }
       setLoaded(true);
     });
     mapRef.current = map;
@@ -196,7 +255,22 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
       mapRef.current = null;
       setLoaded(false);
     };
-  }, [venues]);
+  }, [venues, prospectById]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const source = map?.getSource("prospects") as maplibregl.GeoJSONSource | undefined;
+    if (!loaded || !map || !source) return;
+    source.setData({
+      type: "FeatureCollection",
+      features: openProspects.map((p) => ({
+        type: "Feature" as const,
+        properties: { id: p.id, wine: p.wineList, no: p.status === "not_interested", color: colorOf(p.city) },
+        geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
+      })),
+    });
+    for (const layer of ["prospect-rings", "prospect-no"]) map.setLayoutProperty(layer, "visibility", showProspects ? "visible" : "none");
+  }, [openProspects, showProspects, loaded]);
 
   useEffect(() => {
     const source = mapRef.current?.getSource("venues") as maplibregl.GeoJSONSource | undefined;
@@ -247,7 +321,8 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
 
   if (venues.length === 0) return <p className="text-sm text-wine/60">–</p>;
 
-  const hovered = hover ? byId.get(hover.id) : null;
+  const hovered = hover?.kind === "venue" ? byId.get(hover.id) : null;
+  const hoveredProspect = hover?.kind === "prospect" ? prospectById.get(hover.id) : null;
 
   return (
     <div className="space-y-4">
@@ -335,6 +410,35 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
             </dl>
           </div>
         ) : null}
+        {hoveredProspect && hover ? (
+          <div
+            className="pointer-events-none absolute z-10 w-64 rounded-xl border border-border-subtle bg-cream p-4 text-sm shadow-lg"
+            style={{ left: Math.min(hover.x + 16, hover.w - 270), top: Math.max(8, Math.min(hover.y - 40, hover.h - 200)) }}
+          >
+            <p className="font-serif text-lg leading-tight text-burgundy">{hoveredProspect.name}</p>
+            <p className="text-wine/65">{hoveredProspect.address?.replace(/,\s*Nederland$/, "") ?? hoveredProspect.city}</p>
+            <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-wine">
+              <dt className="text-wine/55">Status</dt>
+              <dd className={hoveredProspect.status === "not_interested" ? "font-semibold text-[#D0312D]" : ""}>
+                {STATUS_LABEL[hoveredProspect.status] ?? hoveredProspect.status}
+              </dd>
+              <dt className="text-wine/55">Wijnkaart</dt>
+              <dd>{WINE_LABEL[hoveredProspect.wineList] ?? hoveredProspect.wineList}</dd>
+              {hoveredProspect.wineListNote ? (
+                <>
+                  <dt className="text-wine/55" />
+                  <dd className="text-wine/70">{hoveredProspect.wineListNote}</dd>
+                </>
+              ) : null}
+              <dt className="text-wine/55">Google</dt>
+              <dd className="tabular-nums">
+                {hoveredProspect.rating ? `${hoveredProspect.rating.replace(".", ",")} (${hoveredProspect.reviews ?? 0})` : "–"}
+              </dd>
+              <dt className="text-wine/55">Website</dt>
+              <dd className="break-all">{hoveredProspect.website ? new URL(hoveredProspect.website).hostname.replace(/^www\./, "") : "–"}</dd>
+            </dl>
+          </div>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-wine/70">
@@ -346,6 +450,30 @@ export function VenueGrowthMap({ venues, now }: { venues: VenueMapRow[]; now: st
           <span className="h-3 w-3 rounded-full border-2 border-wine/70 bg-wine/25" />
           Gepland
         </span>
+        <label className="ml-auto flex cursor-pointer items-center gap-1.5 font-semibold text-wine">
+          <input type="checkbox" checked={showProspects} onChange={(e) => setShowProspects(e.target.checked)} className="accent-burgundy" />
+          Potentie ({openProspects.length})
+        </label>
+        {showProspects ? (
+          <>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded-full border-[2.5px] border-wine bg-white" />
+              Goede wijnkaart
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full border border-wine/70 bg-white" />
+              Basis
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full border border-[#9A8B84]" />
+              Wijnkaart onbekend
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="text-base font-bold leading-none text-[#D0312D]">×</span>
+              Nee gezegd
+            </span>
+          </>
+        ) : null}
       </div>
     </div>
   );

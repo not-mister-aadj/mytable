@@ -976,6 +976,8 @@ export const outreachProspects = pgTable(
     wineList: text("wine_list"),
     wineListNote: text("wine_list_note"),
     wineListCheckedAt: timestamp("wine_list_checked_at", { withTimezone: true }),
+    /** When the bar opened (YYYY-MM or YYYY), set for bars that are new. */
+    opened: text("opened"),
     source: text("source").notNull().default("import"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

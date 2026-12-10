@@ -40,6 +40,13 @@ function monthsBetween(from: string, to: string): string[] {
 type Hover = { kind: "venue" | "prospect"; id: string; x: number; y: number; w: number; h: number };
 
 const NO = "#D0312D";
+const NEW = "#1F9D55";
+const openedLabel = (opened: string) =>
+  opened.length === 4
+    ? opened
+    : new Intl.DateTimeFormat("nl-NL", { month: "short", year: "numeric", timeZone: "UTC" })
+        .format(new Date(`${opened}-15T12:00:00Z`))
+        .replace(".", "");
 const WINE_LABEL: Record<string, string> = { goed: "Goed", basis: "Basis", onbekend: "Onbekend", geen: "Geen" };
 const STATUS_LABEL: Record<string, string> = {
   new: "Nog niet gemaild",
@@ -56,6 +63,7 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
   const [loaded, setLoaded] = useState(false);
   const [hover, setHover] = useState<Hover | null>(null);
   const [showProspects, setShowProspects] = useState(true);
+  const [onlyNew, setOnlyNew] = useState(false);
   const [kinds, setKinds] = useState<Set<ProspectMapRow["kind"]>>(new Set(["wijnbar", "bistro", "restaurant"]));
 
   const months = useMemo(() => {
@@ -129,6 +137,35 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
       });
       map.addSource("cities", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addSource("prospects", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "prospect-new",
+        type: "circle",
+        source: "prospects",
+        filter: ["get", "isNew"],
+        paint: {
+          "circle-radius": 11,
+          "circle-color": NEW,
+          "circle-opacity": 0.18,
+          "circle-stroke-color": NEW,
+          "circle-stroke-width": 1.5,
+        },
+      });
+      map.addLayer({
+        id: "prospect-new-label",
+        type: "symbol",
+        source: "prospects",
+        filter: ["get", "isNew"],
+        minzoom: 11.5,
+        layout: {
+          "text-field": "nieuw",
+          "text-font": FONT,
+          "text-size": 10,
+          "text-anchor": "left",
+          "text-offset": [1.2, 0],
+          "text-allow-overlap": true,
+        },
+        paint: { "text-color": NEW, "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+      });
       map.addLayer({
         id: "prospect-rings",
         type: "circle",
@@ -239,7 +276,7 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
         map.getCanvas().style.cursor = "";
         setHover(null);
       });
-      for (const layer of ["prospect-rings", "prospect-kind", "prospect-no"]) {
+      for (const layer of ["prospect-new", "prospect-rings", "prospect-kind", "prospect-no"]) {
         map.on("mousemove", layer, (e) => {
           const id = e.features?.[0]?.properties?.id;
           map.getCanvas().style.cursor = "pointer";
@@ -274,14 +311,14 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
     if (!loaded || !map || !source) return;
     source.setData({
       type: "FeatureCollection",
-      features: openProspects.filter((p) => kinds.has(p.kind)).map((p) => ({
+      features: openProspects.filter((p) => kinds.has(p.kind) && (!onlyNew || p.isNew)).map((p) => ({
         type: "Feature" as const,
-        properties: { id: p.id, wine: p.wineList, kind: p.kind, no: p.status === "not_interested", color: colorOf(p.city) },
+        properties: { id: p.id, wine: p.wineList, kind: p.kind, isNew: p.isNew, no: p.status === "not_interested", color: colorOf(p.city) },
         geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
       })),
     });
-    for (const layer of ["prospect-rings", "prospect-kind", "prospect-no"]) map.setLayoutProperty(layer, "visibility", showProspects ? "visible" : "none");
-  }, [openProspects, showProspects, kinds, loaded]);
+    for (const layer of ["prospect-new", "prospect-new-label", "prospect-rings", "prospect-kind", "prospect-no"]) map.setLayoutProperty(layer, "visibility", showProspects ? "visible" : "none");
+  }, [openProspects, showProspects, kinds, onlyNew, loaded]);
 
   useEffect(() => {
     const source = mapRef.current?.getSource("venues") as maplibregl.GeoJSONSource | undefined;
@@ -431,6 +468,12 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-wine">
               <dt className="text-wine/55">Soort</dt>
               <dd className={hoveredProspect.kind === "wijnbar" ? "font-semibold" : ""}>{hoveredProspect.category ?? "–"}</dd>
+              {hoveredProspect.opened ? (
+                <>
+                  <dt className="text-wine/55">Geopend</dt>
+                  <dd className={hoveredProspect.isNew ? "font-semibold text-[#1F9D55]" : ""}>{openedLabel(hoveredProspect.opened)}</dd>
+                </>
+              ) : null}
               <dt className="text-wine/55">Status</dt>
               <dd className={hoveredProspect.status === "not_interested" ? "font-semibold text-[#D0312D]" : ""}>
                 {STATUS_LABEL[hoveredProspect.status] ?? hoveredProspect.status}
@@ -473,6 +516,14 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
               <span className="h-3 w-3 rounded-full border-[2.5px] border-wine bg-white" />
               Goede wijnkaart
             </span>
+            <button
+              type="button"
+              onClick={() => setOnlyNew((v) => !v)}
+              className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 ${onlyNew ? "border-[#1F9D55] bg-[#1F9D55]/10 text-[#1F9D55]" : "border-wine/40 bg-cream text-wine"}`}
+            >
+              <span className="h-3 w-3 rounded-full border-[1.5px] border-[#1F9D55] bg-[#1F9D55]/20" />
+              {onlyNew ? "Alleen nieuw" : "Nieuw geopend"} ({openProspects.filter((p) => p.isNew).length})
+            </button>
             <span className="flex items-center gap-1.5">
               {(
                 [

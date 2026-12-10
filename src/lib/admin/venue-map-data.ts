@@ -108,7 +108,7 @@ export async function getVenueMap(): Promise<VenueMapRow[]> {
 /** The cities we hold Sundays in: prospects elsewhere stay off the map. */
 const PROSPECT_CITIES = ["Rotterdam", "Den Haag", "Utrecht", "Amsterdam", "Eindhoven"];
 
-/** A bar from outreach that could host a Sunday: above 4 stars, with a wine list worth it, or one that said no. */
+/** A bar from outreach that could host a Sunday: above 4 stars or newly opened, with a wine list worth it, or one that said no. */
 export type ProspectMapRow = {
   id: string;
   name: string;
@@ -126,6 +126,9 @@ export type ProspectMapRow = {
   category: string | null;
   /** wijnbar, bistro (bistro, brasserie, bar, eetcafé) or restaurant, by Google category or name. */
   kind: "wijnbar" | "bistro" | "restaurant";
+  /** When it opened (YYYY-MM or YYYY), and whether that was in the last twelve months. */
+  opened: string | null;
+  isNew: boolean;
 };
 
 export async function getProspectMap(): Promise<ProspectMapRow[]> {
@@ -136,11 +139,12 @@ export async function getProspectMap(): Promise<ProspectMapRow[]> {
         when coalesce(category, '') ~* '(wijnbar|wine bar|wijnproeverij|wijnlokaal)' or name ~* '(wijn ?bar|wine ?bar|wijnlokaal|vinoteca|enoteca)' then 'wijnbar'
         when coalesce(category, '') ~* '(bistro|brasserie|bar|eetcaf|caf[eé]|gastropub|pub|tapas)' or name ~* '(bistro|brasserie|bar\M|eetcaf)' then 'bistro'
         else 'restaurant'
-      end as kind
+      end as kind,
+      opened, coalesce(opened >= to_char(now() - interval '12 months', 'YYYY-MM'), false) as "isNew"
     from outreach_prospects
     where lat is not null and lng is not null and status <> 'partner'
       and city in (${sql.join(PROSPECT_CITIES.map((c) => sql`${c}`), sql`, `)})
-      and nullif(replace(rating, ',', '.'), '')::numeric > 4
+      and (nullif(replace(rating, ',', '.'), '')::numeric > 4 or opened is not null)
       and (coalesce(wine_list, 'onbekend') <> 'geen' or status = 'not_interested')
     order by city, name
   `)) as unknown as ProspectMapRow[];

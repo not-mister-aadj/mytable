@@ -33,6 +33,8 @@ export type VenueMapRow = {
   happy: number;
   contactName: string | null;
   email: string | null;
+  website: string | null;
+  mapsUrl: string | null;
 };
 
 /**
@@ -76,10 +78,10 @@ export async function getVenueMap(): Promise<VenueMapRow[]> {
       (select count(s.venue_rating)::int from seat s where s.venue_id = v.id) as rated,
       (select count(s.mood)::int from seat s where s.venue_id = v.id) as moods,
       (select count(*)::int from seat s where s.venue_id = v.id and s.mood in ('good', 'great')) as happy,
-      p.contact_name as "contactName", p.email
+      p.contact_name as "contactName", p.email, p.website, p.maps_url as "mapsUrl"
     from venues v
     left join lateral (
-      select op.contact_name, op.email from outreach_prospects op
+      select op.contact_name, op.email, op.website, op.maps_url from outreach_prospects op
       where op.city = v.city and lower(op.name) like '%' || lower(v.name) || '%'
       order by op.updated_at desc limit 1
     ) p on true
@@ -115,6 +117,7 @@ export type ProspectMapRow = {
   city: string;
   address: string | null;
   website: string | null;
+  mapsUrl: string | null;
   lat: number;
   lng: number;
   /** goed, basis or onbekend. */
@@ -133,7 +136,7 @@ export type ProspectMapRow = {
 
 export async function getProspectMap(): Promise<ProspectMapRow[]> {
   const rows = (await getDb().execute(sql`
-    select id, name, city, address, website, lat, lng, coalesce(wine_list, 'onbekend') as "wineList",
+    select id, name, city, address, website, maps_url as "mapsUrl", lat, lng, coalesce(wine_list, 'onbekend') as "wineList",
       wine_list_note as "wineListNote", rating, reviews_count as reviews, status, category,
       case
         when coalesce(category, '') ~* '(wijnbar|wine bar|wijnproeverij|wijnlokaal)' or name ~* '(wijn ?bar|wine ?bar|wijnlokaal|vinoteca|enoteca)' then 'wijnbar'

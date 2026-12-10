@@ -56,6 +56,7 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
   const [loaded, setLoaded] = useState(false);
   const [hover, setHover] = useState<Hover | null>(null);
   const [showProspects, setShowProspects] = useState(true);
+  const [kinds, setKinds] = useState<Set<ProspectMapRow["kind"]>>(new Set(["wijnbar", "bistro", "restaurant"]));
 
   const months = useMemo(() => {
     const first = venues.reduce((min, v) => (v.editions[0] && v.editions[0].month < min ? v.editions[0].month : min), now);
@@ -140,6 +141,16 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
           "circle-stroke-color": ["match", ["get", "wine"], "onbekend", "#9A8B84", ["get", "color"]],
           "circle-stroke-width": ["match", ["get", "wine"], "goed", 2.5, 1.25],
           "circle-stroke-opacity": ["match", ["get", "wine"], "goed", 1, 0.75],
+        },
+      });
+      map.addLayer({
+        id: "prospect-kind",
+        type: "circle",
+        source: "prospects",
+        filter: ["all", ["!", ["get", "no"]], ["!=", ["get", "kind"], "restaurant"]],
+        paint: {
+          "circle-radius": ["match", ["get", "kind"], "wijnbar", ["match", ["get", "wine"], "goed", 3.5, 2.75], 1.5],
+          "circle-color": ["match", ["get", "wine"], "onbekend", "#9A8B84", ["get", "color"]],
         },
       });
       map.addLayer({
@@ -228,7 +239,7 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
         map.getCanvas().style.cursor = "";
         setHover(null);
       });
-      for (const layer of ["prospect-rings", "prospect-no"]) {
+      for (const layer of ["prospect-rings", "prospect-kind", "prospect-no"]) {
         map.on("mousemove", layer, (e) => {
           const id = e.features?.[0]?.properties?.id;
           map.getCanvas().style.cursor = "pointer";
@@ -263,14 +274,14 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
     if (!loaded || !map || !source) return;
     source.setData({
       type: "FeatureCollection",
-      features: openProspects.map((p) => ({
+      features: openProspects.filter((p) => kinds.has(p.kind)).map((p) => ({
         type: "Feature" as const,
-        properties: { id: p.id, wine: p.wineList, no: p.status === "not_interested", color: colorOf(p.city) },
+        properties: { id: p.id, wine: p.wineList, kind: p.kind, no: p.status === "not_interested", color: colorOf(p.city) },
         geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
       })),
     });
-    for (const layer of ["prospect-rings", "prospect-no"]) map.setLayoutProperty(layer, "visibility", showProspects ? "visible" : "none");
-  }, [openProspects, showProspects, loaded]);
+    for (const layer of ["prospect-rings", "prospect-kind", "prospect-no"]) map.setLayoutProperty(layer, "visibility", showProspects ? "visible" : "none");
+  }, [openProspects, showProspects, kinds, loaded]);
 
   useEffect(() => {
     const source = mapRef.current?.getSource("venues") as maplibregl.GeoJSONSource | undefined;
@@ -418,6 +429,8 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
             <p className="font-serif text-lg leading-tight text-burgundy">{hoveredProspect.name}</p>
             <p className="text-wine/65">{hoveredProspect.address?.replace(/,\s*Nederland$/, "") ?? hoveredProspect.city}</p>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-wine">
+              <dt className="text-wine/55">Soort</dt>
+              <dd className={hoveredProspect.kind === "wijnbar" ? "font-semibold" : ""}>{hoveredProspect.category ?? "–"}</dd>
               <dt className="text-wine/55">Status</dt>
               <dd className={hoveredProspect.status === "not_interested" ? "font-semibold text-[#D0312D]" : ""}>
                 {STATUS_LABEL[hoveredProspect.status] ?? hoveredProspect.status}
@@ -459,6 +472,37 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
             <span className="flex items-center gap-1.5">
               <span className="h-3 w-3 rounded-full border-[2.5px] border-wine bg-white" />
               Goede wijnkaart
+            </span>
+            <span className="flex items-center gap-1.5">
+              {(
+                [
+                  ["wijnbar", "Wijnbar", "h-1.5 w-1.5"],
+                  ["bistro", "Bistro / bar", "h-[3px] w-[3px]"],
+                  ["restaurant", "Restaurant", ""],
+                ] as const
+              ).map(([kind, label, dot]) => {
+                const on = kinds.has(kind);
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() =>
+                      setKinds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(kind)) next.delete(kind);
+                        else next.add(kind);
+                        return next;
+                      })
+                    }
+                    className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 ${on ? "border-wine/40 bg-cream text-wine" : "border-wine/15 text-wine/40"}`}
+                  >
+                    <span className="flex h-3 w-3 items-center justify-center rounded-full border-2 border-wine bg-white">
+                      {dot ? <span className={`${dot} rounded-full bg-wine`} /> : null}
+                    </span>
+                    {label} ({openProspects.filter((p) => p.kind === kind).length})
+                  </button>
+                );
+              })}
             </span>
             <span className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full border border-wine/70 bg-white" />

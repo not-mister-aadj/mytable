@@ -26,6 +26,7 @@ export function SundayTablePartnerSelection({ selection }: { selection: PartnerS
   const [active, setActive] = useState(0);
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(false);
+  const [tail, setTail] = useState(0);
   const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
 
   const measure = useCallback(() => {
@@ -33,9 +34,16 @@ export function SundayTablePartnerSelection({ selection }: { selection: PartnerS
     if (!row) return;
     const first = row.firstElementChild as HTMLElement | null;
     const step = first ? first.offsetWidth + 16 : row.clientWidth;
-    setActive(Math.min(selection.partners.length - 1, Math.round(row.scrollLeft / step)));
+    // Room after the last card, so every card can scroll to the front and
+    // every dot belongs to one photo.
+    const style = getComputedStyle(row);
+    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    setTail(first ? Math.max(0, row.clientWidth - padding - first.offsetWidth - 16) : 0);
+    const last = selection.partners.length - 1;
+    const index = Math.min(last, Math.round(row.scrollLeft / step));
+    setActive(index);
     setAtStart(row.scrollLeft <= 4);
-    setAtEnd(row.scrollLeft + row.clientWidth >= row.scrollWidth - 4);
+    setAtEnd(index >= last);
   }, [selection.partners.length]);
 
   useEffect(() => {
@@ -52,8 +60,8 @@ export function SundayTablePartnerSelection({ selection }: { selection: PartnerS
 
   const scrollToCard = (index: number) => {
     const row = rowRef.current;
-    const card = row?.children[index] as HTMLElement | undefined;
-    if (row && card) row.scrollTo({ left: card.offsetLeft - row.offsetLeft, behavior: "smooth" });
+    const first = row?.firstElementChild as HTMLElement | null | undefined;
+    if (row && first) row.scrollTo({ left: index * (first.offsetWidth + 16), behavior: "smooth" });
   };
 
   // Drag with the mouse on desktop; touch keeps its own native swipe.
@@ -158,6 +166,7 @@ export function SundayTablePartnerSelection({ selection }: { selection: PartnerS
             </div>
           </li>
         ))}
+        {many && tail > 0 ? <li aria-hidden className="shrink-0" style={{ width: tail }} /> : null}
       </ul>
 
       {many ? (

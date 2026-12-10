@@ -62,6 +62,12 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [hover, setHover] = useState<Hover | null>(null);
+  // A clicked bar stays open so its links can be clicked; a click elsewhere on the map closes it.
+  const [pinned, setPinned] = useState<Hover | null>(null);
+  const pinnedRef = useRef<Hover | null>(null);
+  useEffect(() => {
+    pinnedRef.current = pinned;
+  }, [pinned]);
   const [showProspects, setShowProspects] = useState(true);
   const [onlyNew, setOnlyNew] = useState(false);
   const [kinds, setKinds] = useState<Set<ProspectMapRow["kind"]>>(new Set(["wijnbar", "bistro", "restaurant"]));
@@ -276,6 +282,20 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
         map.getCanvas().style.cursor = "";
         setHover(null);
       });
+      const pin = (kind: Hover["kind"]) => (e: maplibregl.MapLayerMouseEvent) => {
+        const id = e.features?.[0]?.properties?.id;
+        if (typeof id !== "string") return;
+        e.originalEvent.stopPropagation();
+        const canvas = map.getCanvas();
+        setPinned({ kind, id, x: e.point.x, y: e.point.y, w: canvas.clientWidth, h: canvas.clientHeight });
+      };
+      map.on("click", "venue-dots", pin("venue"));
+      map.on("click", (e) => {
+        const hit = map.queryRenderedFeatures(e.point, {
+          layers: ["venue-dots", "venue-clusters", "prospect-new", "prospect-rings", "prospect-kind", "prospect-no"],
+        });
+        if (hit.length === 0) setPinned(null);
+      });
       for (const layer of ["prospect-new", "prospect-rings", "prospect-kind", "prospect-no"]) {
         map.on("mousemove", layer, (e) => {
           const id = e.features?.[0]?.properties?.id;
@@ -289,11 +309,7 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
           map.getCanvas().style.cursor = "";
           setHover(null);
         });
-        map.on("click", layer, (e) => {
-          const id = e.features?.[0]?.properties?.id;
-          const site = typeof id === "string" ? prospectById.get(id)?.website : null;
-          if (site) window.open(site, "_blank", "noopener");
-        });
+        map.on("click", layer, pin("prospect"));
       }
       setLoaded(true);
     });
@@ -303,7 +319,7 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
       mapRef.current = null;
       setLoaded(false);
     };
-  }, [venues, prospectById]);
+  }, [venues]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -369,8 +385,38 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
 
   if (venues.length === 0) return <p className="text-sm text-wine/60">–</p>;
 
-  const hovered = hover?.kind === "venue" ? byId.get(hover.id) : null;
-  const hoveredProspect = hover?.kind === "prospect" ? prospectById.get(hover.id) : null;
+  const shownCard = pinned ?? hover;
+  const hovered = shownCard?.kind === "venue" ? byId.get(shownCard.id) : null;
+  const hoveredProspect = shownCard?.kind === "prospect" ? prospectById.get(shownCard.id) : null;
+  // Below the middle the card opens upwards, so it never runs off the bottom of the map.
+  const cardY = (c: Hover) => (c.y > c.h / 2 ? { bottom: Math.max(8, c.h - c.y - 40) } : { top: Math.max(8, c.y - 40) });
+  const cardClass = `absolute z-10 max-h-[540px] overflow-y-auto rounded-xl border bg-cream p-4 text-sm shadow-lg ${
+    pinned ? "pointer-events-auto border-burgundy/40" : "pointer-events-none border-border-subtle"
+  }`;
+  const mapsLink = (name: string, address: string | null, city: string, url: string | null) =>
+    url ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${address ?? city}`)}`;
+  const links = (website: string | null, maps: string) => (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {website ? (
+        <a href={website} target="_blank" rel="noopener noreferrer" className="rounded-full border border-burgundy/30 px-3 py-1 text-burgundy hover:bg-beige">
+          Website
+        </a>
+      ) : null}
+      <a href={maps} target="_blank" rel="noopener noreferrer" className="rounded-full border border-burgundy/30 px-3 py-1 text-burgundy hover:bg-beige">
+        Google Maps
+      </a>
+    </div>
+  );
+  const closeButton = pinned ? (
+    <button
+      type="button"
+      onClick={() => setPinned(null)}
+      aria-label="Sluiten"
+      className="absolute right-2 top-1 text-lg leading-none text-wine/50 hover:text-wine"
+    >
+      ×
+    </button>
+  ) : null;
 
   return (
     <div className="space-y-4">
@@ -417,14 +463,12 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
 
       <div className="relative overflow-hidden rounded-xl border border-border-subtle">
         <div ref={containerRef} className="h-[560px] w-full bg-[#f5f3ef]" />
-        {hovered && hover ? (
+        {hovered && shownCard ? (
           <div
-            className="pointer-events-none absolute z-10 w-72 rounded-xl border border-border-subtle bg-cream p-4 text-sm shadow-lg"
-            style={{
-              left: Math.min(hover.x + 16, hover.w - 300),
-              top: Math.max(8, Math.min(hover.y - 40, hover.h - 280)),
-            }}
+            className={`${cardClass} w-72`}
+            style={{ left: Math.min(shownCard.x + 16, shownCard.w - 300), ...cardY(shownCard) }}
           >
+            {closeButton}
             {hovered.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={hovered.imageUrl} alt="" className="mb-3 h-28 w-full rounded-lg object-cover" />
@@ -456,13 +500,15 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
               <dt className="text-wine/55">Contact</dt>
               <dd className="break-all">{[hovered.contactName, hovered.email].filter(Boolean).join(", ") || "–"}</dd>
             </dl>
+            {links(hovered.website, mapsLink(hovered.name, hovered.address, hovered.city, hovered.mapsUrl))}
           </div>
         ) : null}
-        {hoveredProspect && hover ? (
+        {hoveredProspect && shownCard ? (
           <div
-            className="pointer-events-none absolute z-10 w-64 rounded-xl border border-border-subtle bg-cream p-4 text-sm shadow-lg"
-            style={{ left: Math.min(hover.x + 16, hover.w - 270), top: Math.max(8, Math.min(hover.y - 40, hover.h - 200)) }}
+            className={`${cardClass} w-64`}
+            style={{ left: Math.min(shownCard.x + 16, shownCard.w - 270), ...cardY(shownCard) }}
           >
+            {closeButton}
             <p className="font-serif text-lg leading-tight text-burgundy">{hoveredProspect.name}</p>
             <p className="text-wine/65">{hoveredProspect.address?.replace(/,\s*Nederland$/, "") ?? hoveredProspect.city}</p>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-wine">
@@ -490,9 +536,8 @@ export function VenueGrowthMap({ venues, prospects, now }: { venues: VenueMapRow
               <dd className="tabular-nums">
                 {hoveredProspect.rating ? `${hoveredProspect.rating.replace(".", ",")} (${hoveredProspect.reviews ?? 0})` : "–"}
               </dd>
-              <dt className="text-wine/55">Website</dt>
-              <dd className="break-all">{hoveredProspect.website ? new URL(hoveredProspect.website).hostname.replace(/^www\./, "") : "–"}</dd>
             </dl>
+            {links(hoveredProspect.website, mapsLink(hoveredProspect.name, hoveredProspect.address, hoveredProspect.city, hoveredProspect.mapsUrl))}
           </div>
         ) : null}
       </div>

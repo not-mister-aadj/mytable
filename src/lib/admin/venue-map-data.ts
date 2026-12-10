@@ -123,12 +123,20 @@ export type ProspectMapRow = {
   rating: string | null;
   reviews: number | null;
   status: string;
+  category: string | null;
+  /** wijnbar, bistro (bistro, brasserie, bar, eetcafé) or restaurant, by Google category or name. */
+  kind: "wijnbar" | "bistro" | "restaurant";
 };
 
 export async function getProspectMap(): Promise<ProspectMapRow[]> {
   const rows = (await getDb().execute(sql`
     select id, name, city, address, website, lat, lng, coalesce(wine_list, 'onbekend') as "wineList",
-      wine_list_note as "wineListNote", rating, reviews_count as reviews, status
+      wine_list_note as "wineListNote", rating, reviews_count as reviews, status, category,
+      case
+        when coalesce(category, '') ~* '(wijnbar|wine bar|wijnproeverij|wijnlokaal)' or name ~* '(wijn ?bar|wine ?bar|wijnlokaal|vinoteca|enoteca)' then 'wijnbar'
+        when coalesce(category, '') ~* '(bistro|brasserie|bar|eetcaf|caf[eé]|gastropub|pub|tapas)' or name ~* '(bistro|brasserie|bar\M|eetcaf)' then 'bistro'
+        else 'restaurant'
+      end as kind
     from outreach_prospects
     where lat is not null and lng is not null and status <> 'partner'
       and city in (${sql.join(PROSPECT_CITIES.map((c) => sql`${c}`), sql`, `)})

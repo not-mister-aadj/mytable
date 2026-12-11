@@ -1,3 +1,5 @@
+import type { IntakeRow, IntakeUnit } from "@/lib/admin/intake-data";
+import { INTAKE_UNITS } from "@/lib/admin/intake-data";
 import Link from "next/link";
 import { Fragment } from "react";
 import { PACE_STYLE, sundayPace } from "@/lib/admin/pace";
@@ -616,7 +618,105 @@ function CityTable({ data }: { data: BoardData }) {
   );
 }
 
-function OverviewTab({ data, cmp, when }: { data: BoardData; cmp: string; when: string }) {
+const INTAKE_LABEL: Record<IntakeUnit, string> = { day: "Dag", week: "Week", month: "Maand" };
+const intakeTitle = (key: string, u: IntakeUnit) => (u === "day" ? dateShort(`${key}T12:00:00Z`) : u === "week" ? `Week van ${dayShort(key)}` : monthName(key));
+const intakeLabel = (key: string, u: IntakeUnit) => (u === "day" ? dayShort(key) : u === "week" ? dayShort(key) : monthShort(key));
+const dash = (n: number) => (n > 0 ? String(n) : "–");
+
+function IntakePanel({ rows, unit, unitHref }: { rows: IntakeRow[]; unit: IntakeUnit; unitHref: (u: IntakeUnit) => string }) {
+  const sum = (f: (r: IntakeRow) => number) => rows.reduce((n, r) => n + f(r), 0);
+  const total = { bookings: sum((r) => r.bookings), members: sum((r) => r.memberBookings), seats: sum((r) => r.seats), people: sum((r) => r.newPeople), direct: sum((r) => r.direct), sunday: sum((r) => r.sundayWaitlist) };
+  const share = (direct: number, people: number) => (people > 0 ? pct(direct / people) : "–");
+  const chart = [...rows].reverse();
+  const max = maxOf(chart.flatMap((r) => [r.bookings, r.newPeople]));
+  return (
+    <Panel
+      title="Instroom"
+      aside={
+        <span className="no-print inline-flex overflow-hidden rounded-full border border-border-subtle bg-cream">
+          {INTAKE_UNITS.map((u) => (
+            <Link key={u} href={unitHref(u)} className={`px-3 py-1 ${u === unit ? "bg-burgundy text-cream" : "text-wine hover:bg-beige"}`}>
+              {INTAKE_LABEL[u]}
+            </Link>
+          ))}
+        </span>
+      }
+      csv={{
+        filename: `instroom-per-${unit}`,
+        rows: [["Periode", "Boekingen", "Waarvan leden", "Plekken", "Nieuw op wachtlijst", "Direct geboekt", "Wachtlijst zondag"], ...rows.map((r) => [r.key, r.bookings, r.memberBookings, r.seats, r.newPeople, r.direct, r.sundayWaitlist])],
+      }}
+    >
+      <div className={`flex h-44 items-end ${chart.length > 16 ? "gap-0.5" : "gap-1.5"}`}>
+        {chart.map((r) => (
+          <div key={r.key} className="flex h-full min-w-0 flex-1 items-end gap-px" title={`${intakeTitle(r.key, unit)}: ${r.bookings} boekingen (${r.memberBookings} leden), ${r.newPeople} nieuw op wachtlijst, ${r.direct} direct geboekt`}>
+            <div className="flex min-w-0 flex-1 flex-col justify-end" style={{ height: `${(r.bookings / max) * 92}%`, minHeight: r.bookings > 0 ? 2 : 0 }}>
+              {r.memberBookings > 0 ? <div className="rounded-t bg-burgundy/40" style={{ height: `${(r.memberBookings / r.bookings) * 100}%`, minHeight: 2 }} /> : null}
+              <div className={`${r.memberBookings > 0 ? "" : "rounded-t"} flex-1 bg-burgundy`} />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col justify-end" style={{ height: `${(r.newPeople / max) * 92}%`, minHeight: r.newPeople > 0 ? 2 : 0 }}>
+              <div className="rounded-t bg-amber-500" style={{ height: `${r.newPeople > 0 ? ((r.newPeople - r.direct) / r.newPeople) * 100 : 0}%` }} />
+              {r.direct > 0 ? <div className="flex-1 bg-emerald-600" style={{ minHeight: 2 }} /> : null}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className={`mt-2 flex ${chart.length > 16 ? "gap-0.5" : "gap-1.5"} text-center text-[11px] text-wine/60`}>
+        {chart.map((r, i) => (
+          <span key={r.key} className="min-w-0 flex-1 whitespace-nowrap">
+            {i % Math.max(1, Math.ceil(chart.length / 12)) === 0 ? intakeLabel(r.key, unit) : " "}
+          </span>
+        ))}
+      </div>
+      <Legend
+        items={[
+          { swatch: SWATCH.main, label: "Boekingen" },
+          { swatch: "h-2.5 w-2.5 rounded-sm bg-burgundy/40", label: "Leden" },
+          { swatch: SWATCH.second, label: "Nieuw op wachtlijst" },
+          { swatch: "h-2.5 w-2.5 rounded-sm bg-emerald-600", label: "Direct geboekt" },
+        ]}
+      />
+      <div className="mt-4 max-h-96 overflow-auto">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-cream text-left text-xs text-wine/55">
+            <tr>
+              <th className={th}>{INTAKE_LABEL[unit]}</th>
+              <th className={`${th} text-right`}>Boekingen</th>
+              <th className={`${th} text-right`}>Plekken</th>
+              <th className={`${th} text-right`}>Nieuw op wachtlijst</th>
+              <th className={`${th} text-right`}>Direct geboekt</th>
+              <th className={`${th} text-right`}>Direct %</th>
+              <th className={`${th} text-right`}>Wachtlijst zondag</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-b border-border-subtle font-semibold text-wine">
+              <td className="px-4 py-2.5">Totaal</td>
+              <td className={td}>{total.bookings}</td>
+              <td className={td}>{total.seats}</td>
+              <td className={td}>{total.people}</td>
+              <td className={td}>{total.direct}</td>
+              <td className={td}>{share(total.direct, total.people)}</td>
+              <td className={td}>{total.sunday}</td>
+            </tr>
+            {rows.map((r) => (
+              <tr key={r.key} className="border-b border-border-subtle/60 text-wine/80">
+                <td className="px-4 py-2.5 whitespace-nowrap">{intakeTitle(r.key, unit)}</td>
+                <td className={td}>{dash(r.bookings)}</td>
+                <td className={td}>{dash(r.seats)}</td>
+                <td className={td}>{dash(r.newPeople)}</td>
+                <td className={td}>{dash(r.direct)}</td>
+                <td className={td}>{share(r.direct, r.newPeople)}</td>
+                <td className={td}>{dash(r.sundayWaitlist)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+function OverviewTab({ data, cmp, when, intake }: { data: BoardData; cmp: string; when: string; intake: React.ReactNode }) {
   const k = data.kpis;
   const guestsNow = k.guests.value ?? 0;
   const returningNow = k.returning;
@@ -667,6 +767,7 @@ function OverviewTab({ data, cmp, when }: { data: BoardData; cmp: string; when: 
           <Delta kpi={k.fillRate} good="up" format="pct" label={cmp} />
         </Stat>
       </div>
+      {intake}
       <CityTable data={data} />
     </div>
   );
@@ -1113,6 +1214,9 @@ export function BoardView({
   growth = null,
   venueMap = null,
   prospectMap = null,
+  intake = null,
+  intakeUnit = "day",
+  intakeHref,
 }: {
   tab: Tab;
   range: Range;
@@ -1131,6 +1235,10 @@ export function BoardView({
   venueMap?: VenueMapRow[] | null;
   /** Outreach bars that could host a Sunday, for the Kaart tab. */
   prospectMap?: ProspectMapRow[] | null;
+  /** Bookings and waitlist sign-ups per day, week or month, for the Overzicht tab. */
+  intake?: IntakeRow[] | null;
+  intakeUnit?: IntakeUnit;
+  intakeHref?: (u: IntakeUnit) => string;
 }) {
   const presets: { label: string; r: Range }[] = [
     { label: "Deze maand", r: { from: now, to: now } },
@@ -1243,7 +1351,7 @@ export function BoardView({
       ) : tab === "zondagen" ? (
         <SundaysTab data={data} cmp={cmp} eventHref={eventHref} />
       ) : (
-        <OverviewTab data={data} cmp={cmp} when={when} />
+        <OverviewTab data={data} cmp={cmp} when={when} intake={intake && intakeHref ? <IntakePanel rows={intake} unit={intakeUnit} unitHref={intakeHref} /> : null} />
       )}
     </div>
   );

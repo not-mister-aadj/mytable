@@ -216,9 +216,9 @@ function ShareBar({ title, shares }: { title: string; shares: Share[] }) {
   );
 }
 
-function Legend({ items }: { items: { swatch: string; label: string }[] }) {
+function Legend({ items, className = "mt-3" }: { items: { swatch: string; label: string }[]; className?: string }) {
   return (
-    <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-wine/55">
+    <p className={`${className} flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-wine/55`}>
       {items.map((i) => (
         <span key={i.label} className="flex items-center gap-1.5">
           <span className={i.swatch} /> {i.label}
@@ -623,12 +623,47 @@ const intakeTitle = (key: string, u: IntakeUnit) => (u === "day" ? dateShort(`${
 const intakeLabel = (key: string, u: IntakeUnit) => (u === "day" ? dayShort(key) : u === "week" ? dayShort(key) : monthShort(key));
 const dash = (n: number) => (n > 0 ? String(n) : "–");
 
+type IntakePart = { label: string; color: string; value: (r: IntakeRow) => number };
+
+/** One stacked bar per day, week or month; the first part sits at the bottom. */
+function IntakeChart({ title, rows, unit, parts }: { title: string; rows: IntakeRow[]; unit: IntakeUnit; parts: IntakePart[] }) {
+  const totals = rows.map((r) => parts.reduce((n, p) => n + p.value(r), 0));
+  const max = maxOf(totals);
+  const gap = rows.length > 16 ? "gap-0.5" : "gap-1.5";
+  return (
+    <div className="mt-5 first:mt-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="text-sm font-semibold text-wine">{title}</h3>
+        <Legend items={parts.map((p) => ({ swatch: `h-2.5 w-2.5 rounded-sm ${p.color}`, label: p.label }))} className="" />
+      </div>
+      <div className={`mt-2 flex h-32 items-end ${gap}`}>
+        {rows.map((r, i) => (
+          <div
+            key={r.key}
+            className="flex min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-t"
+            style={{ height: `${(totals[i]! / max) * 100}%`, minHeight: totals[i]! > 0 ? 2 : 0 }}
+            title={`${intakeTitle(r.key, unit)}: ${parts.map((p) => `${p.value(r)} ${p.label.toLowerCase()}`).join(", ")}`}
+          >
+            {parts.map((p) => (p.value(r) > 0 ? <div key={p.label} className={p.color} style={{ height: `${(p.value(r) / totals[i]!) * 100}%` }} /> : null))}
+          </div>
+        ))}
+      </div>
+      <div className={`mt-1.5 flex ${gap} text-center text-[11px] text-wine/60`}>
+        {rows.map((r, i) => (
+          <span key={r.key} className="min-w-0 flex-1 whitespace-nowrap">
+            {i % Math.max(1, Math.ceil(rows.length / 12)) === 0 ? intakeLabel(r.key, unit) : " "}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function IntakePanel({ rows, unit, unitHref }: { rows: IntakeRow[]; unit: IntakeUnit; unitHref: (u: IntakeUnit) => string }) {
   const sum = (f: (r: IntakeRow) => number) => rows.reduce((n, r) => n + f(r), 0);
   const total = { bookings: sum((r) => r.bookings), members: sum((r) => r.memberBookings), seats: sum((r) => r.seats), people: sum((r) => r.newPeople), direct: sum((r) => r.direct), sunday: sum((r) => r.sundayWaitlist) };
   const share = (direct: number, people: number) => (people > 0 ? pct(direct / people) : "–");
   const chart = [...rows].reverse();
-  const max = maxOf(chart.flatMap((r) => [r.bookings, r.newPeople]));
   return (
     <Panel
       title="Instroom"
@@ -646,33 +681,22 @@ function IntakePanel({ rows, unit, unitHref }: { rows: IntakeRow[]; unit: Intake
         rows: [["Periode", "Boekingen", "Waarvan leden", "Plekken", "Nieuw op wachtlijst", "Direct geboekt", "Wachtlijst zondag"], ...rows.map((r) => [r.key, r.bookings, r.memberBookings, r.seats, r.newPeople, r.direct, r.sundayWaitlist])],
       }}
     >
-      <div className={`flex h-44 items-end ${chart.length > 16 ? "gap-0.5" : "gap-1.5"}`}>
-        {chart.map((r) => (
-          <div key={r.key} className="flex h-full min-w-0 flex-1 items-end gap-px" title={`${intakeTitle(r.key, unit)}: ${r.bookings} boekingen (${r.memberBookings} leden), ${r.newPeople} nieuw op wachtlijst, ${r.direct} direct geboekt`}>
-            <div className="flex min-w-0 flex-1 flex-col justify-end" style={{ height: `${(r.bookings / max) * 92}%`, minHeight: r.bookings > 0 ? 2 : 0 }}>
-              {r.memberBookings > 0 ? <div className="rounded-t bg-burgundy/40" style={{ height: `${(r.memberBookings / r.bookings) * 100}%`, minHeight: 2 }} /> : null}
-              <div className={`${r.memberBookings > 0 ? "" : "rounded-t"} flex-1 bg-burgundy`} />
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col justify-end" style={{ height: `${(r.newPeople / max) * 92}%`, minHeight: r.newPeople > 0 ? 2 : 0 }}>
-              <div className="rounded-t bg-amber-500" style={{ height: `${r.newPeople > 0 ? ((r.newPeople - r.direct) / r.newPeople) * 100 : 0}%` }} />
-              {r.direct > 0 ? <div className="flex-1 bg-emerald-600" style={{ minHeight: 2 }} /> : null}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className={`mt-2 flex ${chart.length > 16 ? "gap-0.5" : "gap-1.5"} text-center text-[11px] text-wine/60`}>
-        {chart.map((r, i) => (
-          <span key={r.key} className="min-w-0 flex-1 whitespace-nowrap">
-            {i % Math.max(1, Math.ceil(chart.length / 12)) === 0 ? intakeLabel(r.key, unit) : " "}
-          </span>
-        ))}
-      </div>
-      <Legend
-        items={[
-          { swatch: SWATCH.main, label: "Boekingen" },
-          { swatch: "h-2.5 w-2.5 rounded-sm bg-burgundy/40", label: "Leden" },
-          { swatch: SWATCH.second, label: "Nieuw op wachtlijst" },
-          { swatch: "h-2.5 w-2.5 rounded-sm bg-emerald-600", label: "Direct geboekt" },
+      <IntakeChart
+        title="Boekingen"
+        rows={chart}
+        unit={unit}
+        parts={[
+          { label: "Tickets", color: "bg-burgundy", value: (r) => r.bookings - r.memberBookings },
+          { label: "Leden", color: "bg-burgundy/40", value: (r) => r.memberBookings },
+        ]}
+      />
+      <IntakeChart
+        title="Nieuwe mensen"
+        rows={chart}
+        unit={unit}
+        parts={[
+          { label: "Direct geboekt", color: "bg-emerald-600", value: (r) => r.direct },
+          { label: "Alleen wachtlijst", color: "bg-amber-500", value: (r) => r.newPeople - r.direct },
         ]}
       />
       <div className="mt-4 max-h-96 overflow-auto">
